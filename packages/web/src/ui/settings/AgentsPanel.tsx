@@ -1,14 +1,12 @@
-import { Check, Download, ExternalLink, LogIn, LogOut, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { keepPick } from "../../agentPick";
+import { Bin } from "@reemoat/ui";
+import { Check, Download, ExternalLink, LogIn, LogOut } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { offersStripTile } from "../../agents";
 import type { DaemonClient } from "../../daemon";
 import { ApiError, errorText } from "../../http";
 import type { MachineId } from "../../ids";
 import { entered } from "../../keys";
-import { newSessionFor } from "../../nav";
-import { navigate, useOrigin } from "../../router";
-import { store } from "../../store";
+import { isBuiltinAgentId } from "../../wire";
 import type {
   AgentAuthInfo,
   AgentAuthListing,
@@ -47,14 +45,39 @@ import {
   tokenBlockFor,
   type AgentStance,
 } from "../agentCard";
-import { rosterChanged } from "../board/assignees";
+import { VERBATIM_FIELD } from "../composing";
 import { toast } from "../Toast";
 import { CopyButton } from "../kit/CopyButton";
 import { Field } from "../kit/Field";
 import { ActionRow, DangerRow, Group, TABLE, TD, TWO_STEP_ROW } from "../kit/List";
 import { Pending, RecheckButton } from "../kit/Status";
 
-function useAgentAuth(machineId: MachineId): {
+export interface AgentHost {
+  daemonFor(machineId: MachineId): DaemonClient | undefined;
+  changed(machineId: MachineId): void;
+  useNewSession(machineId: MachineId): ((agent: { id: string }) => void) | null;
+}
+
+const Host = createContext<AgentHost | null>(null);
+
+const useHost = (): AgentHost => useContext(Host)!;
+
+export function heldAgents(machineId: MachineId, agents: readonly string[]): string[] {
+  return agents.filter((agent) => {
+    try {
+      return window.sessionStorage.getItem(loginKey(machineId, agent)) !== null || heldInstall(machineId, agent) !== null;
+    } catch {
+      return false;
+    }
+  });
+}
+
+export async function installingAgent(daemon: DaemonClient): Promise<string | null> {
+  const { run } = await daemon.liveInstall();
+  return run !== null && !run.done ? run.agent : null;
+}
+
+function useAgentAuth(host: AgentHost, machineId: MachineId): {
   listing: AgentAuthListing | null;
   error: string | null;
   loading: boolean;
@@ -63,12 +86,11 @@ function useAgentAuth(machineId: MachineId): {
   const [listing, setListing] = useState<AgentAuthListing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  // A counter rather than a cancelled flag: refresh is called imperatively, so reads overlap and a stale pre-login answer must not win.
   const epoch = useRef(0);
 
   const refresh = (): void => {
     const mine = (epoch.current += 1);
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) {
       setError("That machine is not reachable.");
       setLoading(false);
@@ -113,22 +135,24 @@ export function AgentDetail({
   keyEnv,
   follows = false,
   onChanged,
+  host,
+  bare = false,
+  canUpdate = false,
 }: {
+  host: AgentHost;
+  bare?: boolean;
+  canUpdate?: boolean;
   machineId: MachineId;
   agentId: AgentId;
-  /** The card's heading where the harness name is not what the reader came for, such as a system's name. */
   title?: string;
-  /** The one credential this card is about when mounted for a system; the harness-level sentences are then left out. */
   keyEnv?: string | null;
-  /** Under a system's key box, where keyLeads: the harness's own card by its own name, a saved key spent by routing. */
   follows?: boolean;
-  /** Told of every change, for a parent that holds its own copy of the listing. */
   onChanged?: () => void;
 }): ReactNode {
-  const { listing, error, loading, refresh } = useAgentAuth(machineId);
+  const { listing, error, loading, refresh } = useAgentAuth(host, machineId);
   const changed = (): void => {
     refresh();
-    rosterChanged(machineId);
+    host.changed(machineId);
     onChanged?.();
   };
 
@@ -152,19 +176,19 @@ export function AgentDetail({
   if (agent === undefined) return <Empty>This machine doesn't have that agent.</Empty>;
 
   const status = statusOf(agent);
-  // Per agent where the daemon says so; an older daemon sends only the daemon-wide flag.
   const login = agent.login ?? { supported: listing.loginSupported, needsInput: true };
 
   return (
+    <Host.Provider value={host}>
     <div className={follows ? "mt-8" : undefined}>
-      <div className="flex items-center gap-2 px-4">
+      {!bare && <div className="flex items-center gap-2 px-4">
         <span className="min-w-0 flex-1 truncate text-base font-semibold">{title ?? harnessName(agent)}</span>
         {loading ? (
           <Badge tone="plain">checking…</Badge>
         ) : (
           status !== null && <Badge tone={status.tone}>{status.text}</Badge>
         )}
-      </div>
+      </div>}
 
       <SignIn
         machineId={machineId}
@@ -176,15 +200,13 @@ export function AgentDetail({
         checking={loading}
         checkFailed={error !== null}
         onChanged={changed}
+        canUpdate={canUpdate}
       />
     </div>
+    </Host.Provider>
   );
 }
 
-/**
- * Two pure decisions, agentStance and tokenBlockFor, and slots that collapse rather than reorder.
- * The key rows stay drawn while the wizard is open, so a stored key is always removable (Q3.431).
- */
 function SignIn({
   machineId,
   agent,
@@ -195,7 +217,9 @@ function SignIn({
   checking,
   checkFailed,
   onChanged,
+  canUpdate,
 }: {
+  canUpdate: boolean;
   machineId: MachineId;
   agent: AgentAuthInfo;
   login: AgentLoginSupport;
@@ -206,25 +230,21 @@ function SignIn({
   checkFailed: boolean;
   onChanged: () => void;
 }): ReactNode {
-  // Opens by itself when this tab has a login running; read in the initialiser, so no frame shows the button.
   const [wizard, setWizard] = useState(() => {
     try {
       return window.sessionStorage.getItem(loginKey(machineId, agent.id)) !== null;
     } catch {
-      // Storage disabled. The flow still works; it just will not survive a reload.
       return false;
     }
   });
   const [installing, setInstalling] = useState(() => heldInstall(machineId, agent.id) !== null);
-  const origin = useOrigin();
+  const host = useHost();
+  const newSession = host.useNewSession(machineId);
   const [rechecking, setRechecking] = useState(false);
-  /** The daemon said it installs nothing. The auth listing does not fold that into installable, so this is the only suppression; it only ever rises. */
   const [noInstallRoute, setNoInstallRoute] = useState(false);
-  // Adopt what the daemon is already running: one install run daemon-wide, while the stored id is per tab and per agent.
   useEffect(() => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) return;
-    // Read before the request, so a pane seeded from storage is told apart from a press made while the read was out.
     const held = heldInstall(machineId, agent.id);
     let cancelled = false;
     void daemon
@@ -240,32 +260,27 @@ function SignIn({
           }
           return;
         }
-        // Nothing running: clear a stored id before the pane polls it, but only if it is still the id read before the request.
         if (held !== null && forgetInstallIf(machineId, agent.id, held)) {
           setInstalling(false);
         }
       })
       .catch(() => {
-        // An older daemon's 404 and a dropped request are no evidence, so nothing is adopted or withdrawn.
       });
     return () => {
       cancelled = true;
     };
   }, [machineId, agent.id]);
 
-  // credentials may be missing from a daemon predating the field.
   const all = agent.credentials ?? [];
-  // Never narrowed to nothing: a daemon too old to send keyEnv must still show the boxes.
   const scoped = keyEnv === null ? all : all.filter((slot) => slot.envName === keyEnv);
   const slots = scoped.length > 0 ? scoped : all;
   const wholeAgent = slots.length === all.length;
   const stored = slots.filter((slot) => slot.set).length;
   const stance = agentStance(agent.available, agent.loggedIn, login.blocked, agent.lastStartRefusal != null);
-  // Two axes: available is the adapter, login.supported the agent's own CLI.
   const canSignIn = login.supported && agent.available;
   const block = tokenBlockFor(stance, stored);
   const canInstall = agent.installable === true && !noInstallRoute;
-  // Under its own name beside a key box, an absent CLI's sentence is said only where no button says it.
+  const canInstallRoute = !noInstallRoute;
   const second = follows && stance === "not_installed";
   const line = (second ? !canInstall : wholeAgent) ? stanceLine(agent, stance, canSignIn, os, canInstall) : null;
   const signInAbove = canSignIn && stance !== "signed_in";
@@ -278,26 +293,19 @@ function SignIn({
     wizardOpen: wizard,
     installable: canInstall,
     canSignIn,
-    // Read loosely on purpose, unlike canInstall: this refusal is a 503 carrying the route's sentence, so offering it costs a clean error.
     canSignOut: login.canSignOut !== false,
   });
-  // The card's one line: the stance, or why a signed-in agent offers no Sign out.
-  const said = line ?? (control === "none" && stance === "signed_in" ? signOutSentence(agent.id, stored) : null);
+  const said = line ?? (control === "none" && stance === "signed_in" ? signOutSentence(agent.id, stored, harnessName(agent)) : null);
   const refused = wholeAgent && stance === "start_refused";
-  // A card scoped to one key slot is a system's, and a system has no tile of its own.
-  const tile = keyEnv === null && offersStripTile(agent);
-  const toNewSession = (): void => {
-    keepPick(machineId, { kind: "harness", id: agent.id });
-    navigate(newSessionFor(machineId, origin), true);
-  };
+  const tile = keyEnv === null && newSession !== null && offersStripTile(agent);
+  const toNewSession = (): void => newSession?.(agent);
 
-  /** One Check again per card: for a refusal it asks the daemon to measure the start again, otherwise it re-reads. */
   const recheck = (): void => {
     if (!refused) {
       onChanged();
       return;
     }
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) {
       toast("error", "That machine is not reachable.");
       return;
@@ -380,6 +388,12 @@ function SignIn({
         }
       })()}
 
+      {canUpdate && canInstallRoute && (control === "sign_in" || control === "sign_out" || control === "none") && agent.available && isBuiltinAgentId(agent.id) && (
+        <Group>
+          <ActionRow title={`Update ${harnessName(agent)}`} glyph={Download} onClick={() => setInstalling(true)} />
+        </Group>
+      )}
+
       {block === "editable" && (
         <Group title={divider ?? "Keys"} footer={choice ?? undefined} unboxed>
           <div className="flex flex-col gap-4">
@@ -406,7 +420,6 @@ function SignIn({
       )}
       {block === "stored_only" && (
         <Group title={divider ?? "Saved keys"}>
-          {/* Fixed columns: a row that arms its TwoStep spans both, and an auto layout would reflow the others under it. */}
           <table className={`${TABLE} table-fixed`}>
             <colgroup>
               <col />
@@ -434,15 +447,13 @@ function SignIn({
         </Group>
       )}
 
-      {/* px-1.5 plus the button's own padding puts its glyph on the rows' 16px text edge. */}
-      <div className="mt-6 px-1.5">
+      <div className="mt-6 -mr-3 -mb-1.5 flex justify-end">
         <RecheckButton onClick={recheck} busy={checking || rechecking} />
       </div>
     </>
   );
 }
 
-/** Two taps, Cancel last: the rest sits at the row's start, so a second tap lands on the question and never on the act (Q3.218). */
 function SignOutButton({
   machineId,
   agent,
@@ -452,8 +463,9 @@ function SignOutButton({
   agent: AgentAuthInfo;
   onChanged: () => void;
 }): ReactNode {
+  const host = useHost();
   const [confirming, setConfirming] = useState(false);
-  const daemon = store.daemonFor(machineId);
+  const daemon = host.daemonFor(machineId);
 
   const run = (): Promise<void> | undefined => {
     if (daemon === undefined) return undefined;
@@ -478,7 +490,6 @@ function SignOutButton({
   );
 }
 
-/** One saved key, named by what it is; the raw variable name survives only as the saved row's title and the wire key (Q3.431). */
 function CredentialSlot({
   machineId,
   agent,
@@ -500,19 +511,19 @@ function CredentialSlot({
   editable: boolean;
   onChanged: () => void;
 }): ReactNode {
+  const host = useHost();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const daemon = store.daemonFor(machineId);
+  const daemon = host.daemonFor(machineId);
 
   const label = credentialLabel(slot.envName);
 
-  // Exactly MAX_CREDENTIAL_CHARS in src/server.ts: a lower bound would refuse a key the daemon accepts.
   const tooLong = value.length > 8192;
   const canSave = !busy && value.trim().length > 0 && !tooLong;
   const save = (): void => {
     if (!canSave) return;
-    const reached = store.daemonFor(machineId);
+    const reached = host.daemonFor(machineId);
     if (reached === undefined) {
       toast("error", "That machine is not reachable.");
       return;
@@ -522,7 +533,6 @@ function CredentialSlot({
       .saveCredential(agent.id, slot.envName, value)
       .then((answer) => {
         setValue("");
-        // Open chats on this machine are relaunched with the change, since a credential reaches an agent only at spawn.
         toast("ok", credentialToast(false, answer.restarting));
         onChanged();
       })
@@ -530,7 +540,6 @@ function CredentialSlot({
       .finally(() => setBusy(false));
   };
 
-  // busy is the slot's one lock and is held for the removal, so Save is refused while a removal is out.
   const remove = (): Promise<void> | undefined => {
     if (daemon === undefined) return undefined;
     setBusy(true);
@@ -550,7 +559,7 @@ function CredentialSlot({
       align="end"
       question={<>Remove the {label.name} from this machine?</>}
       consequence={`Open ${harnessName(agent)} chats restart without it.`}
-      act={{ label: "Remove", danger: true, icon: Trash2, ariaLabel: `Remove the ${label.name}` }}
+      act={{ label: "Remove", danger: true, icon: Bin, ariaLabel: `Remove the ${label.name}` }}
       disabled={busy || daemon === undefined}
       onAct={remove}
       onFailure={(cause) => toast("error", `Couldn't remove the ${label.name} — ${errorText(cause)}.`)}
@@ -563,9 +572,7 @@ function CredentialSlot({
     </span>
   ) : null;
 
-  // Nothing typed here can help, but a saved key must stay removable.
   if (!editable) {
-    // Armed, the question spans the row, so Cancel lands where Remove was (Q3.218).
     if (confirming) {
       return (
         <tr className="border-t border-edge first:border-t-0">
@@ -585,7 +592,7 @@ function CredentialSlot({
         </td>
         <td className={`${TD} text-right`}>
           <DangerButton
-            icon={Trash2}
+            icon={Bin}
             size="sm"
             ariaLabel={`Remove the ${label.name}`}
             disabled={busy}
@@ -628,7 +635,6 @@ function CredentialSlot({
                 aria-describedby={describedBy}
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
-                // Plain text, not a password field, so no browser offers an account password here.
                 type="text"
                 name="reemoat-agent-key"
                 data-1p-ignore=""
@@ -643,7 +649,7 @@ function CredentialSlot({
               <Button
                 size="sm"
                 type="submit"
-                className="min-w-20 [@media(pointer:coarse)]:min-h-11"
+                className="min-w-20 self-center [@media(pointer:coarse)]:min-h-11"
                 disabled={!canSave}
               >
                 {busy ? <Spinner /> : "Save"}
@@ -652,23 +658,20 @@ function CredentialSlot({
           </>
         )}
       </Field>
-      {/* The rest sits at the row's start, so a second tap lands on the question and never on the act (Q3.218). */}
       {slot.set &&
         removal(
-          <DangerRow label={`Remove the ${label.name}`} icon={Trash2} disabled={busy} onClick={() => setConfirming(true)} />,
+          <DangerRow label={`Remove the ${label.name}`} icon={Bin} disabled={busy} onClick={() => setConfirming(true)} />,
         )}
     </form>
   );
 }
 
-/** The poll cadence for both flows. Two loops rather than one hook: a vanished login restarts, a vanished install never does. */
 const POLL_MS = 700;
 
 function loginKey(machineId: MachineId, agent: string): string {
   return `reemoat.login.${machineId}.${agent}`;
 }
 
-/** A separate prefix: login and install ids are different id spaces with different cancel routes. */
 function installKey(machineId: MachineId, agent: string): string {
   return `reemoat.install.${machineId}.${agent}`;
 }
@@ -677,7 +680,6 @@ function heldInstall(machineId: MachineId, agent: string): string | null {
   try {
     return window.sessionStorage.getItem(installKey(machineId, agent));
   } catch {
-    // Private mode, or storage disabled. Only reattachment is lost.
     return null;
   }
 }
@@ -685,27 +687,21 @@ function heldInstall(machineId: MachineId, agent: string): string | null {
 function rememberInstall(machineId: MachineId, agent: string, installId: string): void {
   try {
     window.sessionStorage.setItem(installKey(machineId, agent), installId);
-  } catch {
-    // As above: the run is live either way, it just will not reattach.
-  }
+  } catch {}
 }
 
 function forgetInstall(machineId: MachineId, agent: string): void {
   try {
     window.sessionStorage.removeItem(installKey(machineId, agent));
-  } catch {
-    // As above; nothing was stored, so there is nothing to remove.
-  }
+  } catch {}
 }
 
-/** Clears only if the key still names this run: several writers share the slot, so a blind clear can drop a live run's id. */
 function forgetInstallIf(machineId: MachineId, agent: string, installId: string | null): boolean {
   if (heldInstall(machineId, agent) !== installId) return false;
   forgetInstall(machineId, agent);
   return true;
 }
 
-/** Unanswered install POSTs by key, so a StrictMode remount or a double tap joins one POST instead of meeting install_busy. */
 const pendingInstalls = new Map<string, Promise<InstallRunView>>();
 
 function startInstall(
@@ -723,7 +719,6 @@ function startInstall(
   return started;
 }
 
-/** A retrying state is not a failure: only a give-up is drawn red, carried as a field rather than read off the text. */
 interface Trouble {
   text: string;
   retrying: boolean;
@@ -743,7 +738,6 @@ function LoginWizard({
   onDone,
 }: {
   machineId: MachineId;
-  /** The id string, not the object: it is an effect dependency, and a new object would restart the login. */
   agent: string;
   displayName: string;
   needsInput: boolean;
@@ -755,6 +749,7 @@ function LoginWizard({
   onClose: () => void;
   onDone: () => void;
 }): ReactNode {
+  const host = useHost();
   const [attempt, setAttempt] = useState(0);
   const [loginId, setLoginId] = useState<string | null>(null);
   const [output, setOutput] = useState("");
@@ -763,12 +758,11 @@ function LoginWizard({
   const [sending, setSending] = useState(false);
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const paneRef = useRef<HTMLPreElement | null>(null);
-  // A ref kept out of the deps: listing onDone would restart the login on every render.
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
   useEffect(() => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) {
       setTrouble({ text: "That machine is not reachable.", retrying: false });
       return;
@@ -781,7 +775,6 @@ function LoginWizard({
     let cursor = 0;
     let failures = 0;
     const MAX_FAILURES = 5;
-    // Restarts of a vanished run are bounded, or a daemon that keeps superseding it spawns ptys forever.
     let restarts = 0;
     const MAX_RESTARTS = 3;
 
@@ -790,9 +783,7 @@ function LoginWizard({
       onDoneRef.current();
       try {
         window.sessionStorage.removeItem(storageKey);
-      } catch {
-        // Private mode, or storage disabled. Only reattachment is lost.
-      }
+      } catch {}
     };
 
     const poll = (): void => {
@@ -816,9 +807,7 @@ function LoginWizard({
           if (ApiError.isApiError(cause) && cause.status === 404) {
             try {
               window.sessionStorage.removeItem(storageKey);
-            } catch {
-              // As above.
-            }
+            } catch {}
             id = null;
             if (restarts >= MAX_RESTARTS) {
               setTrouble({
@@ -832,7 +821,6 @@ function LoginWizard({
             return;
           }
           failures += 1;
-          // Lost contact is a different channel from the program's own message, and retrying is decided on the same line that reschedules.
           setTrouble(
             failures < MAX_FAILURES
               ? { text: "Lost contact with that machine. Still trying…", retrying: true }
@@ -850,9 +838,7 @@ function LoginWizard({
       setLoginId(runId);
       try {
         window.sessionStorage.setItem(storageKey, runId);
-      } catch {
-        // As above: the flow still works, it just will not survive a reload.
-      }
+      } catch {}
       poll();
     };
 
@@ -861,7 +847,6 @@ function LoginWizard({
         .startLogin(agent)
         .then((run) => {
           if (cancelled) {
-            // Started and abandoned in one tick: cancel it rather than leave a pty waiting out its TTL.
             void daemon.cancelLogin(run.loginId).catch(() => {});
             return;
           }
@@ -877,11 +862,8 @@ function LoginWizard({
     let existing: string | null = null;
     try {
       existing = window.sessionStorage.getItem(storageKey);
-    } catch {
-      // As above.
-    }
+    } catch {}
 
-    // Reattach from cursor 0, which replays the whole transcript the daemon holds.
     if (existing !== null) adopt(existing);
     else begin();
 
@@ -905,10 +887,9 @@ function LoginWizard({
   }, [output]);
 
   const send = (): void => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined || loginId === null || sending) return;
     const text = input;
-    // Emptied only once the daemon confirms, since a device code is unrecoverable if it evaporates; one send at a time.
     setSending(true);
     void daemon
       .writeLogin(loginId, text)
@@ -918,15 +899,13 @@ function LoginWizard({
   };
 
   const close = (cancel: boolean): void => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (cancel && daemon !== undefined && loginId !== null) {
       void daemon.cancelLogin(loginId).catch(() => {});
     }
     try {
       window.sessionStorage.removeItem(loginKey(machineId, agent));
-    } catch {
-      // Nothing to do — the run expires on its own.
-    }
+    } catch {}
     onClose();
   };
 
@@ -934,7 +913,6 @@ function LoginWizard({
   const outcome: LoginOutcome | null =
     view.phase === "done" ? loginOutcome(checking, checkFailed, loggedIn) : null;
 
-  // Step numbers count the blocks actually drawn, each gated by the same const that counts it, and are dropped when only one is drawn.
   const { url, code } = view;
   const showPage = url !== null;
   const showCode = code !== null;
@@ -955,13 +933,11 @@ function LoginWizard({
       {(showPage || showCode) && (
         <Group>
           {showPage && (
-            // An anchor the native-bridge census reviews here, at the one call site that knows the address.
-            <a href={url} target="_blank" rel="noreferrer" className={`tap ${GROUP_ROW} hover:bg-raised`}>
+            <a href={url} target="_blank" rel="noreferrer" className={`tap ${GROUP_ROW} hover:bg-hover`}>
               <span className="min-w-0 flex-1 text-sm">{stepLabel("page", "Open the sign-in page")}</span>
               <Icon as={ExternalLink} size={16} className="text-muted" />
             </a>
           )}
-          {/* The device code is one of the two values read once, so it keeps a real fill inside the box (web-shell.md). */}
           {showCode && (
             <div className={GROUP_ROW}>
               <span className="min-w-0 flex-1">
@@ -1004,8 +980,9 @@ function LoginWizard({
         <Group unboxed>
           <Field label={stepLabel("input", "Paste the code from that page")}>
             {({ id }) => (
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 <input
+                  {...VERBATIM_FIELD}
                   id={id}
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
@@ -1032,7 +1009,7 @@ function LoginWizard({
         <div className="mt-1 flex items-start gap-1">
           <pre
             ref={paneRef}
-            className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-surface p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80"
+            className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-sunken p-bar-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80"
           >
             {output.length === 0 ? "starting…" : output}
           </pre>
@@ -1091,6 +1068,7 @@ function InstallPane({
   onDone: () => void;
   onClose: () => void;
 }): ReactNode {
+  const host = useHost();
   const [run, setRun] = useState<InstallRunView | null>(null);
   const [output, setOutput] = useState("");
   const [gap, setGap] = useState(false);
@@ -1102,7 +1080,7 @@ function InstallPane({
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    const daemon = store.daemonFor(machineId);
+    const daemon = host.daemonFor(machineId);
     if (daemon === undefined) {
       setTrouble({ text: "That machine is not reachable.", retrying: false });
       return;
@@ -1143,11 +1121,9 @@ function InstallPane({
         })
         .catch((cause: unknown) => {
           if (cancelled) return;
-          // A vanished install is never restarted: a second npm install could race the first.
           if (ApiError.isApiError(cause) && cause.status === 404) {
             forgetInstallIf(machineId, agent, id);
             id = null;
-            // A run this pane never saw a byte of hands the slot back to the Install button rather than reporting a loss.
             if (!seen) {
               onCloseRef.current();
               return;
@@ -1170,7 +1146,6 @@ function InstallPane({
     const start = (): void => {
       void startInstall(daemon, machineId, agent)
         .then((view) => {
-          // Written down before the cancelled test, so a pane closed before the POST answered still leaves the id to adopt.
           rememberInstall(machineId, agent, view.installId);
           if (cancelled) return;
           setRun(view);
@@ -1190,7 +1165,6 @@ function InstallPane({
         clearTimeout(timer);
       };
     }
-    // Ask the daemon what it is already running before starting; only an unfinished run of this agent is adopted.
     void daemon
       .liveInstall()
       .then((live) => {
@@ -1223,7 +1197,6 @@ function InstallPane({
 
   const result = run?.done === true ? installResult(checking, checkFailed, available) : null;
   const failure = run?.done === true ? installFailure(run.outcome, displayName) : null;
-  // A run that failed leads nowhere, whatever the re-read finds on the machine.
   const onward = onwardFor(failure === null ? result : null);
   const elapsed = run === null ? null : installElapsed(run.startedAt, now);
   const step = installStep(run?.phase ?? null);
@@ -1271,7 +1244,7 @@ function InstallPane({
           <summary className="tap list-none text-xs text-muted hover:text-fg">What the installer said</summary>
           {gap && <p className="mt-1 text-2xs text-muted">Some earlier output was dropped.</p>}
           <div className="mt-1 flex items-start gap-1">
-            <pre className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-surface p-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80">
+            <pre className="max-h-56 min-w-0 flex-1 overflow-auto rounded-sm bg-sunken p-bar-2 font-mono text-2xs whitespace-pre-wrap wrap-anywhere text-fg/80">
               {output}
             </pre>
             <CopyButton value={output} label="the installer’s output" />
@@ -1283,7 +1256,7 @@ function InstallPane({
           <Button
             tone="ghost"
             onClick={() => {
-              const daemon = store.daemonFor(machineId);
+              const daemon = host.daemonFor(machineId);
               const id = run?.installId;
               if (daemon === undefined || id === undefined) return;
               void daemon
@@ -1312,7 +1285,6 @@ function InstallPane({
   );
 }
 
-/** undefined is not zero: a daemon predating the relaunch omits the count. A removal's tail says the chats restart without the key. */
 export function credentialToast(removing: boolean, restarting: number | undefined): string {
   const head = removing ? "Removed." : "Saved.";
   const quiet = removing ? head : `${head} Checking whether it works…`;

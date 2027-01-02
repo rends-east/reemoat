@@ -1,0 +1,123 @@
+# The team server and its identity on one computer. Run it through `deploy/team.sh`, which sets the project and the env file.
+
+x-hardening: &hardening
+  restart: unless-stopped
+  stop_grace_period: 20s
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  postgres:
+    <<: *hardening
+    image: postgres:17-alpine
+    # As postgres from the start: the entrypoint then needs none of the capabilities dropped above.
+    user: postgres
+    environment:
+      POSTGRES_USER: reemoat
+      POSTGRES_DB: team
+      POSTGRES_PASSWORD: ${REEMOAT_TEAM_DB_PASSWORD:?run deploy/team.sh}
+    volumes:
+      - team-db:/var/lib/postgresql/data
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+      - /var/run/postgresql:mode=1777,size=1m
+    healthcheck:
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+      # Over TCP: the server that initialises a fresh volume listens on the socket alone.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "reemoat", "-d", "team"]
+
+  identity:
+    <<: *hardening
+    # A tag of its own: building here must not move the image a control plane on this host runs.
+    image: reemoat/team-identity:current
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: runtime
+    init: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    env_file:
+      # Further REEMOAT_CP_* settings go in the same file: mail, REEMOAT_CP_GOOGLE_CLIENT_ID and _SECRET, REEMOAT_CP_PASSKEY_RP_ID.
+      # Passkeys are off unless REEMOAT_CP_PASSKEYS=on.
+      - ${REEMOAT_TEAM_ENV_FILE:?run deploy/team.sh}
+    environment:
+      REEMOAT_CP_HOST: "0.0.0.0"
+      REEMOAT_CP_PORT: "7888"
+      REEMOAT_CP_DB: "/var/lib/reemoat/control-plane.db"
+      REEMOAT_CP_ISSUER: ${REEMOAT_TEAM_PUBLIC_URL:?run deploy/team.sh}
+      REEMOAT_CP_MAIL_PUBLIC_URL: ${REEMOAT_TEAM_PUBLIC_URL:?run deploy/team.sh}
+      # The team server is the one hop in front, and writes x-forwarded-* anew.
+      REEMOAT_CP_TRUSTED_PROXY_HOPS: "1"
+      # The same file holds it, and identity has no use for it.
+      REEMOAT_TEAM_DB_PASSWORD: ""
+      REEMOAT_TEAM_SECRET_KEY: ""
+      REEMOAT_CP_TEAM_KEY: ${REEMOAT_TEAM_IDENTITY_KEY:-}
+      REEMOAT_TEAM_IDENTITY_KEY: ""
+      REEMOAT_TEAM_GITHUB_APP_CLIENT_SECRET: ""
+      REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY: ""
+      REEMOAT_TEAM_GITHUB_WEBHOOK_SECRET: ""
+    volumes:
+      - team-identity:/var/lib/reemoat
+
+  team:
+    <<: *hardening
+    image: reemoat/team:current
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: team
+    init: true
+    tmpfs:
+      - /tmp:mode=1777,size=64m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      REEMOAT_TEAM_HOST: "0.0.0.0"
+      REEMOAT_TEAM_PORT: "7890"
+      REEMOAT_TEAM_DATABASE_URL: postgres://reemoat:${REEMOAT_TEAM_DB_PASSWORD:?run deploy/team.sh}@postgres:5432/team
+      REEMOAT_TEAM_IDENTITY_URL: http://identity:7888
+      REEMOAT_TEAM_SECRET_KEY: ${REEMOAT_TEAM_SECRET_KEY:-}
+      REEMOAT_TEAM_IDENTITY_KEY: ${REEMOAT_TEAM_IDENTITY_KEY:-}
+      REEMOAT_TEAM_PUBLIC_URL: ${REEMOAT_TEAM_PUBLIC_URL:-}
+      REEMOAT_TEAM_TRUSTED_PROXY_HOPS: ${REEMOAT_TEAM_TRUSTED_PROXY_HOPS:-0}
+      # Who may create a workspace, and how many each; empty is the default.
+      REEMOAT_TEAM_WORKSPACE_CREATION: ${REEMOAT_TEAM_WORKSPACE_CREATION:-}
+      REEMOAT_TEAM_WORKSPACES_PER_PERSON: ${REEMOAT_TEAM_WORKSPACES_PER_PERSON:-}
+      # Git servers on a private network that may be asked, as host:port, comma separated.
+      REEMOAT_TEAM_GIT_ALLOW: ${REEMOAT_TEAM_GIT_ALLOW:-}
+      # A GitHub App of the owner's; without one, workspaces connect with tokens.
+      REEMOAT_TEAM_GITHUB_API_URL: ${REEMOAT_TEAM_GITHUB_API_URL:-}
+      REEMOAT_TEAM_GITHUB_WEB_URL: ${REEMOAT_TEAM_GITHUB_WEB_URL:-}
+      REEMOAT_TEAM_GITHUB_APP_ID: ${REEMOAT_TEAM_GITHUB_APP_ID:-}
+      REEMOAT_TEAM_GITHUB_APP_SLUG: ${REEMOAT_TEAM_GITHUB_APP_SLUG:-}
+      REEMOAT_TEAM_GITHUB_APP_CLIENT_ID: ${REEMOAT_TEAM_GITHUB_APP_CLIENT_ID:-}
+      REEMOAT_TEAM_GITHUB_APP_CLIENT_SECRET: ${REEMOAT_TEAM_GITHUB_APP_CLIENT_SECRET:-}
+      REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY: ${REEMOAT_TEAM_GITHUB_APP_PRIVATE_KEY:-}
+      REEMOAT_TEAM_GITHUB_WEBHOOK_SECRET: ${REEMOAT_TEAM_GITHUB_WEBHOOK_SECRET:-}
+    volumes:
+      - team-files:/var/lib/reemoat-files
+    ports:
+      # Loopback until somebody writes an interface address: TLS is the owner's proxy in front.
+      - "${REEMOAT_TEAM_PUBLISH:-127.0.0.1}:${REEMOAT_TEAM_PORT:-7890}:7890"
+
+volumes:
+  team-db:
+    name: reemoat-team-db
+  team-identity:
+    name: reemoat-team-identity
+  team-files:
+    name: reemoat-team-files

@@ -1,0 +1,77 @@
+diff --git a/dist/index.js b/dist/index.js
+index b8cc7b7a06d97525dcf23511a284980ae6214ea6..39bec15f8c91bbb162db17faca4a7ab592126ce6 100755
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -25065,6 +25065,13 @@ ${event.stdin}
+     this.sessionState.lastTokenUsage = toTokenCount(params.tokenUsage.last);
+     this.sessionState.totalTokenUsage = toTokenCount(params.tokenUsage.total);
+     this.sessionState.modelContextWindow = params.tokenUsage.modelContextWindow;
++    // Reemoat: `last` is one model request, so a turn is their sum; an unchanged `total` is the same request again.
++    const total = params.tokenUsage.total.totalTokens;
++    if (total === void 0 || total !== this.sessionState.countedTotalTokens) {
++      this.sessionState.countedTotalTokens = total;
++      const sum = this.sessionState.turnTokenUsage;
++      this.sessionState.turnTokenUsage = Object.fromEntries(Object.entries(this.sessionState.lastTokenUsage).map(([key, count]) => [key, count + (sum?.[key] ?? 0)]));
++    }
+   }
+   createUsageUpdate(params) {
+     this.handleTokenUsageUpdated(params);
+@@ -33439,6 +33446,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+     let recoverableSessionFailure = sessionState.sessionFailure;
+     sessionState.currentTurnId = null;
+     sessionState.lastTokenUsage = null;
++    sessionState.turnTokenUsage = null;
+     const activePrompt = this.trackActivePrompt(params.sessionId);
+     let pendingTurnStart = null;
+     const ensurePendingTurnStart = () => {
+@@ -33587,7 +33595,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+         await clearRecoveredSessionFailure(eventHandler);
+         return {
+           stopReason: "end_turn",
+-          usage: this.buildPromptUsage(sessionState.lastTokenUsage),
++          usage: this.buildPromptUsage(sessionState.turnTokenUsage),
+           _meta: this.buildQuotaMeta(sessionState)
+         };
+       }
+@@ -33783,7 +33791,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+       );
+       return {
+         stopReason: "end_turn",
+-        usage: this.buildPromptUsage(sessionState.lastTokenUsage),
++        usage: this.buildPromptUsage(sessionState.turnTokenUsage),
+         _meta: this.buildQuotaMeta(sessionState)
+       };
+     } catch (err) {
+@@ -33869,7 +33877,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+   cancelledPromptResponse(sessionState) {
+     return {
+       stopReason: "cancelled",
+-      usage: this.buildPromptUsage(sessionState.lastTokenUsage),
++      usage: this.buildPromptUsage(sessionState.turnTokenUsage),
+       _meta: this.buildQuotaMeta(sessionState)
+     };
+   }
+@@ -33880,7 +33888,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+     }
+     return {
+       stopReason: "end_turn",
+-      usage: this.buildPromptUsage(sessionState.lastTokenUsage),
++      usage: this.buildPromptUsage(sessionState.turnTokenUsage),
+       _meta: {
+         ...this.buildQuotaMeta(sessionState),
+         ...failureMeta
+@@ -33888,12 +33896,12 @@ Check ${configPath} and project .codex directories, especially their config.toml
+     };
+   }
+   buildQuotaMeta(sessionState) {
+-    const lastTokenUsage = sessionState.lastTokenUsage;
++    const lastTokenUsage = sessionState.turnTokenUsage ?? null;
+     const modelName = sessionState.currentModelId.replace(/\[.*?]$/, "");
+     const modelUsage = lastTokenUsage != null ? [{ model: modelName, token_count: lastTokenUsage }] : [];
+     return {
+       quota: {
+-        token_count: sessionState.lastTokenUsage,
++        token_count: lastTokenUsage,
+         model_usage: modelUsage
+       }
+     };

@@ -1,5 +1,3 @@
-// The plugin child: decides nothing. Rules: exit when IPC closes, answer every invocation exactly once, survive unhandled rejections.
-
 import {
   MAX_PLUGIN_MESSAGE_BYTES,
   type ChildMessage,
@@ -14,8 +12,6 @@ interface PluginModule {
   settings?: (ctx: unknown) => unknown;
   action?: (ctx: unknown, event: unknown) => unknown;
   hook?: (ctx: unknown, event: unknown) => unknown;
-  /** A classifier's answer: `{exit, confidence}` for the exits it is shown. */
-  ask?: (ctx: unknown, input: unknown) => unknown;
 }
 
 let plugin: PluginModule | null = null;
@@ -31,12 +27,10 @@ function post(message: ChildMessage): boolean {
     process.send?.(text);
     return true;
   } catch {
-    // The channel closed mid-write; disconnect is about to fire.
     return false;
   }
 }
 
-/** Keeps no deadline of its own: the host owns every one. */
 function call(method: string, args: unknown): Promise<unknown> {
   const id = nextCallId++;
   return new Promise((resolve, reject) => {
@@ -52,7 +46,6 @@ function context(): Record<string, unknown> {
   return pluginContext(call, { id: manifest?.id ?? null, version: manifest?.version ?? null });
 }
 
-/** A missing export is a refusal naming it, never an empty answer. */
 async function dispatch(kind: PluginInvokeKind, name: string, input: unknown): Promise<unknown> {
   const module = plugin;
   if (module === null) throw new Error("this plugin has not finished loading");
@@ -66,13 +59,8 @@ async function dispatch(kind: PluginInvokeKind, name: string, input: unknown): P
   if (kind === "action") {
     if (typeof module.action !== "function") throw new Error("this plugin exports no action");
     const result = await module.action(ctx, input);
-    // A void action result means say nothing; the host re-reads the screen.
     if (result === undefined || result === null) return null;
     return result;
-  }
-  if (kind === "classify") {
-    if (typeof module.ask !== "function") throw new Error("this plugin exports no ask");
-    return (await module.ask(ctx, input)) ?? null;
   }
   if (typeof module.hook !== "function") return null;
   await module.hook(ctx, input);
@@ -86,7 +74,6 @@ function normalize(result: unknown): unknown {
 
 const VIEW_BUDGET = MAX_PLUGIN_MESSAGE_BYTES - 1024;
 
-/** Cut here, in the sending child, so an oversized view is clamped rather than refused by post. */
 function fitted(value: unknown, surface: PluginSurface): unknown {
   if (value === null || value === undefined) return value;
   const one = value as { kind?: unknown; view?: unknown };
@@ -101,7 +88,6 @@ process.on("message", (raw: unknown) => {
   try {
     message = JSON.parse(raw) as HostMessage;
   } catch {
-    // Dropped: every deadline is the host's, and exiting would spend a restart on a bad message.
     return;
   }
 
@@ -131,17 +117,13 @@ process.on("message", (raw: unknown) => {
     const { id } = message;
     void (async () => {
       try {
-        // An action cannot know which pane it came from, so it counts as screen; the client narrows what it draws.
         const surface: PluginSurface = message.kind === "view" && message.name === "settings" ? "settings" : "screen";
         const answer = await dispatch(message.kind, message.name, message.input);
-        // Only a view and an action's answer are drawn; a verdict read as a view would be emptied.
         const value = message.kind === "view" || message.kind === "action" ? fitted(answer, surface) : answer;
-        // Exactly once: a result too large to send still gets an answer.
         if (!post({ t: "done", id, ok: true, value })) {
           post({ t: "done", id, ok: false, error: "this plugin returned more than can be sent" });
         }
       } catch (error) {
-        // Rule 2: the invocation is answered even if the failure path fails.
         try {
           post({ t: "done", id, ok: false, error: describe(error) });
         } catch {
@@ -157,11 +139,9 @@ process.on("disconnect", () => {
 });
 
 process.on("unhandledRejection", (reason) => {
-  // The host shows the last stderr lines on the plugin's row; not fatal on purpose.
   process.stderr.write(`[unhandled] ${describe(reason)}\n`);
 });
 
-/** Never throws, even when the thrown value's message getter or toString does: rule 2. */
 function describe(error: unknown): string {
   try {
     if (error instanceof Error) {

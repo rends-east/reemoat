@@ -1,6 +1,3 @@
-# The control plane, from a button: nothing deploys on a push, and `ci-deploy.sh` refuses a daemon (Q7.94).
-# Every decision is in that script, which `deploycheck` drives; this file is a checkout and one call.
-
 name: deploy
 
 on:
@@ -11,13 +8,10 @@ on:
         required: false
         default: ""
 
-# `actions: read`: the script asks `gh run list` whether `check` is green, and without it every deploy refuses.
-# Stated, since a repository default may be widened for another reason and this workflow holds an ssh key to production.
 permissions:
   contents: read
   actions: read
 
-# One at a time, and a queued one waits: a superseded deploy is a half-applied `git reset --hard` on somebody's box.
 concurrency:
   group: deploy-control-plane
   cancel-in-progress: false
@@ -29,11 +23,20 @@ jobs:
     environment: production
 
     steps:
-      # This workflow's commit, never `inputs.ref`: the script holds the production key, so an old ref must not bring its own.
-      # The ref travels as `DEPLOY_REF`; the whole history, so an older SHA resolves.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: refuse a ref with no control plane
+        env:
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          sha=$(git rev-parse --verify --end-of-options "${REQUESTED_REF:-HEAD}^{commit}")
+          if ! git show "$sha:deploy/lib.sh" | grep -q '^SERVICES=.*control-plane'; then
+            echo "::error::$sha has no control-plane service, so nothing was touched. The team server is deployed by the deploy-team workflow (deploy-team.yml); for the older server, run this workflow from the older code's branch."
+            exit 1
+          fi
 
       - name: deploy the control plane
         env:

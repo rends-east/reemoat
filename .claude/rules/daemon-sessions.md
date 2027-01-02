@@ -14,9 +14,8 @@ paths:
 
 ## Surviving a restart
 
-- **The message box never leaves the screen.** `Composer.tsx` has no early return; Send
-  is gated, never the box; sending into an ended session revives it per the table. Q7.103.
-- **An agent that cannot authenticate is replaced.** `onAuthFailure` records it and calls
+- **Sending into an ended session revives it** per the table below. Q7.103.
+- **An agent that cannot authenticate is replaced.** `onAgentUnusable` (`isAuthFailure`) calls
   `restartAgent`, which stops with `config_changed` (a new `ExitReason` reads as
   `showsAsEnded` on older clients). Armed once per prompt. Only the
   `POST /agent-auth/:agent/logout` sweep writes `agent_signed_out`. What goes stale is
@@ -33,7 +32,7 @@ process released, all else kept. Not compiler-enforced:
 - `parked` is not a `DAEMON_EXIT_REASON` (the boot pass leaves it) and has its own
   `SessionStatus`, or `status`'s `default:` says `exited`;
 - the prune reads the wider `keepsItsConversation`;
-- only a message brings it back — an exclusion, as `canResume` passes on both clauses;
+- only a message brings it back — an exclusion, as a resume passes on both clauses;
 - it draws as plain `idle`; Stop stays offered via an override (`stop()` memoises);
 - controls and `/` stay live: a tap is recorded for `doResume` (a wake only for cursor's
   model, Q2.249); `revivableByPrompt` gates keeping it, `agent_state_json` and finished
@@ -162,7 +161,7 @@ fence, so it revives neither a long-crashed agent nor one that cannot authentica
 - **The attach is bounded**: `ATTACH_REPLAY_MAX` replays the newest 2000 and sends
   `lagged{reason: "backlog"}`, never a loss nor drawn as a hole. Bytes bite first, so
   `emit`/`enqueue` take `replaying` and `collapse` takes the reason: overflow in the
-  attach's drain reports `backlog`, not counted toward the `4003` close (`gapPlan` would
+  attach's drain reports `backlog`, not counted toward the `4003` close (a client would
   file `slow_consumer` as a hole). Q5.48.
 - **The emit path never awaits.** `SessionLog.append` and `EventStore`, `read` included,
   stay synchronous; an async store goes behind a write-behind buffer.
@@ -218,8 +217,8 @@ fence, so it revives neither a long-crashed agent nor one that cannot authentica
 `deploy/agents.sh` five minutes after start, daily, and when a resume finds no CLI
 (`REEMOAT_AGENT_UPDATES=off`). `src/idlepark.ts` is the clock only (which:
 `ManagedSession.parkable`; order: `parkIdleSessions`; `REEMOAT_IDLE_PARK_MINUTES=0` arms
-nothing). `scripts/daemoncheck.ts` is the runner; assertions in
-`daemoncheck.<subject>.ts`.
+nothing). `scripts/daemoncheck.ts` is the runner
+(`pnpm daemoncheck [part... | 2/4]`); assertions in `daemoncheck.<subject>.ts`, each of which runs alone too.
 
 ## Known gotchas
 

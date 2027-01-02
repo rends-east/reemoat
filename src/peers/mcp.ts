@@ -2,15 +2,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { DAEMON_VERSION } from "../version.js";
 import type { PeerHub, PeerListing, SendResult } from "./hub.js";
 import { ASK_INSTRUCTIONS, ASK_PENDING, ASK_TOOL, ASK_TOOL_NAME, type PoseResult } from "./ask.js";
-import { PEER_SERVER_NAME } from "./envelope.js";
+import { PEER_SERVER_NAME, TEAM_EXT_PATH } from "./envelope.js";
 import { SEND_FILE_INSTRUCTIONS, SEND_FILE_TOOL, SEND_FILE_TOOL_NAME, sentFileText, type SendFileResult } from "./files.js";
-import type { TaskDesk } from "../tasks/desk.js";
-import { callTaskTool } from "../tasks/mcp.js";
-import { BOARD_AGENT_INSTRUCTIONS, BOARD_APPLY_TOOL, DISPATCH_INSTRUCTIONS, TASK_INSTRUCTIONS, TASK_TOOL_NAMES, TASK_TOOLS } from "../tasks/tools.js";
+import { DRAFT_TOOL_NAME, TEAM_TOOL_NAMES, teamInstructions, teamTools, type TeamDesk } from "../team/tools.js";
 
 export const PEER_MCP_PATH = "/mcp";
 const MAX_BODY_BYTES = 256 * 1024;
-// Newest first; a client asking for one outside the list is answered with the first.
+const MAX_OUTSIDE_BYTES = 1024 * 1024;
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS =
@@ -20,12 +18,10 @@ const INSTRUCTIONS =
   "When your user writes @name they mean the session list_agents shows under that name, and a <session-mentions> note after their message says which. " +
   "A harness's own messaging tools do not reach these sessions; this server's do.";
 
-/** A subagent holds its parent's connection, so here it is its parent: it can close the parent's task and speak in its name (Q2.294). */
 const SUBAGENT_INSTRUCTIONS =
   "If you are a subagent, everything here acts as the session that started you, not as you: use these tools only where your instructions " +
   "say to, and return what you found to whoever started you.";
 
-// claude defers an MCP tool behind its tool search unless told otherwise, and then reaches for its own ListAgents first (Q2.242).
 const ALWAYS_LOAD = { "anthropic/alwaysLoad": true };
 
 const ADDRESS = {
@@ -75,17 +71,15 @@ interface RpcRequest {
   params?: unknown;
 }
 
-/** The endpoint every injected agent is pointed at: loopback only, whatever REEMOAT_HOST says. */
 export class PeerMcpEndpoint {
   private constructor(
     private readonly server: Server,
     readonly url: string,
   ) {}
 
-  /** Without `tasks` the four task tools are neither listed nor answered. */
-  static async listen(hub: PeerHub, tasks: TaskDesk | null = null): Promise<PeerMcpEndpoint> {
+  static async listen(hub: PeerHub, team: TeamDesk | null = null): Promise<PeerMcpEndpoint> {
     const server = createServer((req, res) => {
-      void handle(hub, tasks, req, res).catch(() => {
+      void handle(hub, team, req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500);
         res.end();
       });
@@ -103,23 +97,22 @@ export class PeerMcpEndpoint {
 
   async close(): Promise<void> {
     const closed = new Promise<void>((resolve) => this.server.close(() => resolve()));
-    // An MCP client keeps its connection alive, and close waits for every one of them.
     this.server.closeAllConnections();
     await closed;
   }
 }
 
-async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  if ((req.url ?? "").split("?")[0] !== PEER_MCP_PATH) {
+async function handle(hub: PeerHub, team: TeamDesk | null, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const path = (req.url ?? "").split("?")[0] ?? "";
+  const outside = path.startsWith(TEAM_EXT_PATH) ? path.slice(TEAM_EXT_PATH.length) : null;
+  if (path !== PEER_MCP_PATH && outside === null) {
     res.writeHead(404).end();
     return;
   }
-  // No browser has a reason to be here, and a page that could reach this port could otherwise try bearers.
   if (req.headers.origin !== undefined) {
     res.writeHead(403).end();
     return;
   }
-  // No server-initiated stream: every answer rides its own POST.
   if (req.method !== "POST") {
     res.writeHead(405, { allow: "POST" }).end();
     return;
@@ -129,7 +122,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
     res.writeHead(401).end();
     return;
   }
-  const body = await readBody(req);
+  const body = await readBody(req, outside === null ? MAX_BODY_BYTES : MAX_OUTSIDE_BYTES);
   if (body === null) {
     res.writeHead(413).end();
     return;
@@ -145,13 +138,14 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
     reply(res, null, { error: { code: -32600, message: "one request per POST" } });
     return;
   }
-  // A notification or a response: nothing to answer.
+  if (outside !== null) return relay(hub, caller, outside, message as Record<string, unknown>, res);
   if (message.id === undefined || message.id === null) {
     res.writeHead(202).end();
     return;
   }
   const id = message.id;
   const params = isRecord(message.params) ? message.params : {};
+  const run = team !== null && hub.listsTeam(caller) ? team : null;
   switch (message.method) {
     case "initialize": {
       const asked = params["protocolVersion"];
@@ -164,9 +158,7 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
             hub.listsMessaging(caller) ? INSTRUCTIONS : null,
             hub.listsQuestions(caller) ? ASK_INSTRUCTIONS : null,
             hub.listsFiles(caller) ? SEND_FILE_INSTRUCTIONS : null,
-            tasks !== null ? TASK_INSTRUCTIONS : null,
-            tasks?.isDispatch(caller) === true ? DISPATCH_INSTRUCTIONS : null,
-            tasks?.isBoardAgent(caller) === true ? BOARD_AGENT_INSTRUCTIONS : null,
+            run !== null ? teamInstructions(hub.listsTeamChat(caller), hub.listsTeamDoc(caller), hub.listsDraft(caller)) : null,
             SUBAGENT_INSTRUCTIONS,
           ]
             .filter((part): part is string => part !== null)
@@ -185,41 +177,52 @@ async function handle(hub: PeerHub, tasks: TaskDesk | null, req: IncomingMessage
             ...(hub.listsMessaging(caller) ? TOOLS : []),
             ...(hub.listsQuestions(caller) ? [ASK_TOOL] : []),
             ...(hub.listsFiles(caller) ? [{ ...SEND_FILE_TOOL, _meta: ALWAYS_LOAD }] : []),
-            ...(tasks !== null ? TASK_TOOLS : []),
-            ...(tasks?.isBoardAgent(caller) === true ? [BOARD_APPLY_TOOL] : []),
+            ...(run !== null ? teamTools(hub.listsTeamChat(caller), hub.listsTeamChannel(caller), run.offersLaunches && !hub.listsTeamChat(caller) && !hub.listsTeamDoc(caller), hub.listsDraft(caller), hub.listsTeamImport(caller)) : []),
           ],
         },
       });
       return;
     case "tools/call": {
-      // ask_question holds its POST open for the answer; a client that gives up on it leaves the card to a message, and stops a send_file copy.
       const gone = new AbortController();
       res.once("close", () => gone.abort());
-      reply(res, id, { result: await callTool(hub, tasks, caller, params, gone.signal) });
+      reply(res, id, { result: await callTool(hub, run, caller, params, gone.signal) });
       return;
     }
-    // Includes 2026-07-28's server/discover, which claude and grok try first and fall back from on -32601 (measured).
     default:
       reply(res, id, { error: { code: -32601, message: "method not found" } });
   }
 }
 
+async function relay(hub: PeerHub, caller: string, name: string, message: Record<string, unknown>, res: ServerResponse): Promise<void> {
+  const gone = new AbortController();
+  res.once("close", () => gone.abort());
+  const answer = (await hub.runServers(caller)?.serve(name, message, gone.signal)) ?? null;
+  if (answer === null) {
+    res.writeHead(404).end();
+  } else if (answer.body === null) {
+    res.writeHead(202).end();
+  } else {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(answer.body));
+  }
+}
+
 async function callTool(
   hub: PeerHub,
-  tasks: TaskDesk | null,
+  team: TeamDesk | null,
   caller: string,
   params: Record<string, unknown>,
   signal: AbortSignal,
 ): Promise<unknown> {
   const args = isRecord(params["arguments"]) ? params["arguments"] : {};
-  // Before the messaging refusal: a question is not a message, and no messaging switch withdraws it (Q2.250).
+  if (hub.listsDraft(caller) && params["name"] !== DRAFT_TOOL_NAME) return toolError("this conversation has one tool, agent_draft");
   if (params["name"] === ASK_TOOL_NAME) return poseResult(await hub.pose(caller, args, signal, namedCall(params)));
-  // Likewise: a file goes to the caller's own person, never to another agent (Q2.252).
   if (params["name"] === SEND_FILE_TOOL_NAME) return fileResult(await hub.sendFile(caller, args, signal));
-  // And these: the board is the caller's own person's, and only what crosses to another machine answers to a switch (Q2.259).
   const name = params["name"];
-  if (tasks !== null && typeof name === "string" && TASK_TOOL_NAMES.includes(name)) return await callTaskTool(tasks, caller, name, args);
-  // An agent launched before a switch went off still holds the tools; every call is refused in words (Q2.244).
+  if (team !== null && typeof name === "string" && TEAM_TOOL_NAMES.includes(name)) {
+    const result = await team.call(caller, name, args);
+    return result.ok ? { content: [{ type: "text", text: JSON.stringify(result.answer) }], structuredContent: result.answer } : toolError(result.message);
+  }
   const refusal = hub.callRefusal(caller);
   if (refusal !== null) return toolError(refusal, { code: "messaging_off" });
   switch (params["name"]) {
@@ -233,7 +236,6 @@ async function callTool(
         return toolError("to and message must both be strings");
       }
       if (notify !== undefined && typeof notify !== "boolean") return toolError("notify_when_idle must be true or false");
-      // Off unless asked: a reply goes by this same verb, and would otherwise subscribe its writer to its reader (Q2.243).
       return sendResult(await hub.send(caller, { to, message, notify: notify === true }));
     }
     default:
@@ -293,7 +295,6 @@ function sendResult(result: SendResult): unknown {
   };
 }
 
-/** The tool call a `tools/call` says it is: codex's MCP client puts the id its ACP announcement carries in `_meta.callId`. */
 function namedCall(params: Record<string, unknown>): string | null {
   const meta = params["_meta"];
   const id = isRecord(meta) ? meta["callId"] : undefined;
@@ -306,7 +307,6 @@ function poseResult(result: PoseResult): unknown {
   return { content: [{ type: "text", text: ASK_PENDING }], structuredContent: { status: "shown" } };
 }
 
-/** `path` rides the structured half too: claude shows its model that half alone, measured on 2.1.288. */
 function fileResult(result: SendFileResult): unknown {
   if (!result.ok) return toolError(result.message);
   return {
@@ -324,12 +324,12 @@ function reply(res: ServerResponse, id: unknown, payload: { result: unknown } | 
   res.end(JSON.stringify({ jsonrpc: "2.0", id, ...payload }));
 }
 
-async function readBody(req: IncomingMessage): Promise<string | null> {
+async function readBody(req: IncomingMessage, most: number): Promise<string | null> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     total += chunk.length;
-    if (total > MAX_BODY_BYTES) return null;
+    if (total > most) return null;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");

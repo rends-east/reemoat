@@ -58,7 +58,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
   const stores = openStores({ path: join(tmp("plugin-db-"), "d.db"), instanceId: "i_plugins" });
   const registry = new SessionRegistry(stores.events, stores.sessions);
   const warnings: string[] = [];
-  // An uninstall must sweep the plugin's pasted keys: `prune` touches neither credential table, so skipping it leaves a third party's key behind.
   const swept: string[] = [];
   const host = await PluginHost.open({
     root: join(root, "plugins"),
@@ -82,7 +81,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
   ]);
   check("and it is running", host.list().map((one) => [one.id, one.state, one.enabled]), [["board", "running", true]]);
 
-  // An archive holding one folder must work too; nothing deeper than one level is searched.
   const nested = await install({ "board/plugin.json": manifestOf({ version: "0.1.1" }), "board/server.js": SERVER });
   check("an archive holding one folder is the same plugin", nested.kind === "ok" ? nested.replaced : nested, "0.1.0");
 
@@ -136,17 +134,14 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
   const junk = await host.install({ body: bodyOf(Buffer.from("not an archive")), name: "x.tar.gz" });
   check("something that is not an archive", junk.kind === "refused" ? junk.code : junk.kind, "unsupported_archive");
 
-  // `unpackArchive` is shared with the import route but its codes are not: this drives `archiveCode`, the translation, at `PLUGIN_LIMITS`.
   const { PLUGIN_LIMITS } = await import("../src/archive.js");
 
-  // `tarOf` always writes an honest size field, so only a header declaring more than it carries reaches `archive_unreadable`.
   const lyingTarGz = (): Buffer => {
     const head = Buffer.alloc(512);
     head.write("plugin.json", 0, "utf8");
     head.write("000644 \0", 100);
     head.write("000000 \0", 108);
     head.write("000000 \0", 116);
-    // Four kilobytes promised; five hundred and twelve bytes follow.
     head.write((4096).toString(8).padStart(11, "0") + " ", 124);
     head.write("00000000000 ", 136);
     head.write("        ", 148);
@@ -175,14 +170,12 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
     const answer = await host.install({ body: bodyOf(bytes), name: "p.tar.gz" });
     check(name, answer.kind === "refused" ? answer.code : answer.kind, code);
   }
-  // A listing, not a probe per case: some of these are refused after members were written, so the root must hold only the prior plugin.
   check(
     "and after every one of those the machine is exactly as it was",
     [host.list().map((one) => [one.id, one.version, one.state]), readdirSync(join(root, "plugins"))],
     [[["board", "0.2.0", "running"]], ["board"]],
   );
 
-  // One install at a time, daemon-wide: nothing charges an installed plugin once it lands, so the bound is on arrival (Q7.97).
   const contended = tarOf({ "plugin.json": manifestOf({ version: "0.2.0" }), "server.js": SERVER });
   const overlapping = await Promise.all([
     host.install({ body: bodyOf(contended), name: "a.tar.gz" }),
@@ -195,8 +188,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
   );
   check("the one that landed is still the only plugin", host.list().map((one) => [one.id, one.version]), [["board", "0.2.0"]]);
 
-  // A reinstall of the running version moves the incumbent aside; a throw from `seed` after the row is written must restore it, not lose both trees.
-  // A registry whose list throws is how `seed` is made to fail.
   {
     let listThrows = false;
     const shaky = {
@@ -206,7 +197,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
         return [];
       },
       get: () => undefined,
-      // Present because `syncContributions` calls through it; the cast hides a missing member from `typecheck`.
       sessionRuntime: { forgetStartRefusal: () => {}, forgetAvailability: () => {} },
     } as unknown as SessionRegistry;
 
@@ -235,14 +225,12 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
       blown.kind === "refused" ? blown.code : blown.kind,
       "plugin_write_failed",
     );
-    // Not failed, and deliberately not running: the rollback restarts the incumbent without waiting.
     const back = shakyHost.list().map((one) => [one.id, one.version, one.state !== "failed"]);
     check("and the plugin somebody was iterating on is still there, and not failed", back, [["board", "2.0.0", true]]);
     check("with the tree its row names", existsSync(join(shakyRoot, "board", "2.0.0")), true);
     check("and nothing moved aside left behind", readdirSync(join(shakyRoot, "board")), ["2.0.0"]);
     check("and its data untouched", shakyStores.pluginData.keys("board", ""), ["card:1"]);
 
-    // A failed first install must leave no `plugin_data` rows: nothing could reach them, and they would reappear under the next install.
     shakyStores.pluginData.set("ghost", "card:9", JSON.stringify({ stale: true }));
     listThrows = true;
     const fresh = await put({ "plugin.json": manifestOf({ id: "ghost", version: "1.0.0" }), "server.js": SERVER });
@@ -262,7 +250,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
       [false, false, 0],
     );
 
-    // A row this build cannot validate is hidden from `list` and `get` but not from `records.has`, and a downgrade leaves one; its data must survive.
     const hidden = new Set<string>();
     const veiled: PluginRecordStore = {
       list: () => shakyStores.plugins.list().filter((one) => !hidden.has(one.id)),
@@ -290,7 +277,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
       await first.shutdown();
     }
 
-    // Reopened with the row present but unreadable, which is what a downgrade is.
     hidden.add("veiled");
     const veiledHost = await PluginHost.open({
       root: veiledRoot,
@@ -300,7 +286,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
       api: { git: hostGit },
       timeouts: { start: 3_000, invoke: 3_000 },
     });
-    // `find`, not a count: this record store is shared with the host above.
     check("a row this build cannot read is not a plugin it knows about", veiledHost.find("veiled"), null);
     check("but the store still says one is installed under that id", veiled.has("veiled"), true);
 
@@ -322,7 +307,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
     shakyStores.close();
   }
 
-  // Two paths, because they cancel in different places: the busy arm before it returns, a refusal in the `finally`.
   {
     const held = stallingBody(tarOf({ "plugin.json": manifestOf({ version: "0.2.0" }), "server.js": SERVER }));
     const flight = host.install({ body: held.body, name: "held.tar.gz" });
@@ -336,7 +320,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
     held.release();
     await flight;
 
-    // Only a refusal that stops mid-stream has anything left to release: the ceiling, where `unpackArchive` stops reading.
     let sent = 0;
     const endless = { cancelled: false };
     const flood = new ReadableStream<Uint8Array>({
@@ -356,7 +339,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
     );
   }
 
-  // A broken update must leave the plugin that was there, not none.
   const broken = await install({
     "plugin.json": manifestOf({ version: "0.3.0" }),
     "server.js": 'throw new Error("this plugin is broken");',
@@ -377,7 +359,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
     { type: "text", text: "kept", tone: "default" },
   );
 
-  // At the installed version the destination is the running plugin's own directory, so the old tree is moved aside, not cleared.
   const clobber = await install({
     "plugin.json": manifestOf({ version: "0.2.0" }),
     "server.js": 'throw new Error("broken at the same version");',
@@ -392,8 +373,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
     { type: "text", text: "kept", tone: "default" },
   );
 
-  // A switched-off plugin's update is still started and stopped again, so a broken one is refused and a good one lands switched off.
-  // `setEnabled` answers busy only while an install holds the mutex; none races here, so busy becomes null and the dedicated case proves the refusal.
   const switched = async (id: string, on: boolean) => {
     const answer = await host.setEnabled(id, on);
     return answer === "busy" ? null : answer;
@@ -427,7 +406,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
     { type: "text", text: "kept", tone: "default" },
   );
 
-  // Every mutation shares the mutex, so a remove or a switch mid-install is refused and the install's data survives.
   {
     const stalled = stallingBody(tarOf({ "plugin.json": manifestOf({ version: "0.6.0" }), "server.js": SERVER }));
     const flight = host.install({ body: stalled.body, name: "board.tgz" });
@@ -440,7 +418,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
     check("and the switch is answerable again", (await switched("board", true))?.enabled, true);
   }
 
-  // An update must sweep no credentials; it holds because the update path never calls `doRemove`.
   swept.length = 0;
   await install({
     "plugin.json": manifestOf({
@@ -458,7 +435,6 @@ process.stdout.write("\ninstalling a plugin, and updating one\n");
   check("takes its row", host.list(), []);
   check("its directory", existsSync(join(root, "plugins", "board")), false);
   check("and everything it kept", stores.pluginData.keys("board", ""), []);
-  // Swept by namespace prefix out of both credential tables: a prefix needs no manifest, so an unreadable row cannot defeat it.
   check("and everything under its namespace, out of both credential tables", swept, ["board:"]);
 
   await host.shutdown();
@@ -472,10 +448,7 @@ process.stdout.write("\nwhat a plugin root's litter is, and what is not\n");
   const { SessionRegistry } = await import("../src/registry.js");
   const { hostGit } = await import("../src/git.js");
 
-  // `install`'s `finally` is not reached by an OOM or a SIGKILL, so `open` sweeps staging at the root and moved-aside trees one level below an id.
-  // Laid out by hand and aged with `utimesSync`: the sweep reads the real clock on purpose.
   const root = realpathSync(tmp("plugin-litter-"));
-  /** Two hours back, so an hour's cutoff is past whichever way a filesystem rounds. */
   const old = Date.now() / 1000 - 7_200;
   const made = (...parts: string[]): string => {
     const full = join(root, ...parts);
@@ -486,10 +459,8 @@ process.stdout.write("\nwhat a plugin root's litter is, and what is not\n");
   const staleStaging = made(".reemoat-plugin-00112233445566aa");
   writeFileSync(join(staleStaging, "archive.bin"), "half an install");
   const freshStaging = made(".reemoat-plugin-00112233445566bb");
-  // Shaped almost right, which is why `STAGING_NAME` is exact rather than a prefix test.
   const oddStaging = made(".reemoat-plugin-nothex");
 
-  /** A directory this daemon never named, and a link wearing a name it does. */
   const elsewhere = made("not-staging");
   writeFileSync(join(elsewhere, "keep.txt"), "mine");
   const linkStaging = join(root, ".reemoat-plugin-00112233445566cc");
@@ -504,11 +475,9 @@ process.stdout.write("\nwhat a plugin root's litter is, and what is not\n");
   const oddReplaced = made("board", "3.0.0.replaced-nothex");
   const deepStaging = made("board", ".reemoat-plugin-00112233445566dd");
 
-  // Aged last: creating an entry bumps the parent's mtime.
   for (const path of [staleStaging, oddStaging, staleReplaced, oddReplaced, deepReplaced, deepStaging, published]) {
     utimesSync(path, old, old);
   }
-  // `lutimes`, not `utimes`: ageing through the link would leave the link fresh, and the mtime test rather than the directory test would save it.
   lutimesSync(linkStaging, old, old);
 
   const stores = openStores({ path: join(tmp("plugin-litter-db-"), "d.db"), instanceId: "i_litter" });
@@ -530,7 +499,6 @@ process.stdout.write("\nwhat a plugin root's litter is, and what is not\n");
   check("a symlink wearing the name is not followed", readFileSync(join(elsewhere, "keep.txt"), "utf8"), "mine");
   check("nor removed", existsSync(linkStaging), true);
   check("the version somebody actually has installed is untouched", existsSync(join(published, "server.js")), true);
-  // The half with no symptom: a sweep of the whole tree would delete a plugin's own files that happen to wear either name.
   check("nothing three levels down is even looked at", existsSync(deepReplaced), true);
   check("nor is a staging name anywhere but the root", existsSync(deepStaging), true);
   check("and what it removed is what somebody is told about, once each", warnings.length, 2);
@@ -562,10 +530,8 @@ process.stdout.write("\nshutting a plugin host down, with somebody still sending
   if (!parsed.ok) throw new Error(parsed.message);
   const manifest = parsed.manifest;
 
-  /** Long enough for a `void`ed start or a resolved promise to have been observed. */
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
-  // A second shutdown is the same promise and resolves only once the children are down; `scripts/daemon.ts` closes the stores after it.
   {
     let stops = 0;
     let release = (): void => {};
@@ -650,19 +616,15 @@ process.stdout.write("\nshutting a plugin host down, with somebody still sending
       timeouts: { start: 200, invoke: 200 },
     });
 
-    // A body that charges bytes and never time: `install` holds the mutex while `unpackArchive` waits for a chunk that never comes.
     const trickle = new ReadableStream<Uint8Array>({ pull: () => new Promise<void>(() => {}) });
     const parked = host.install({ body: trickle, name: "trickle.tar.gz" });
-    // Nothing settles this, and an unhandled install would reject later if anything did.
     void parked.then(
       () => {},
       () => {},
     );
-    // Kept reachable for the rest of the run, or its descriptor is collected and takes the process down (see `retain`); the stream, not just the promise.
     retain(trickle, parked);
     await settle();
 
-    // Raced against a bell because what is pinned is a hang: awaiting alone would sit here instead of failing.
     let bell: NodeJS.Timeout | undefined;
     const started = Date.now();
     const outcome = await Promise.race([
@@ -674,7 +636,6 @@ process.stdout.write("\nshutting a plugin host down, with somebody still sending
     clearTimeout(bell);
     const elapsed = Date.now() - started;
     check("a shutdown behind a body that never produces a chunk is not held by it", outcome, "shut down");
-    // The deadline is module-private, so it is read off the warning; asserted both ways, since a deleted wait writes the same sentence in no time.
     const said = warnings.find((one) => one.includes("shutting down without waiting"));
     const bound = Number(/after (\d+)ms/.exec(said ?? "")?.[1] ?? Number.NaN);
     report(
@@ -688,7 +649,6 @@ process.stdout.write("\nshutting a plugin host down, with somebody still sending
       `${elapsed}ms against the ${bound}ms it names`,
     );
 
-    // An install admitted after shutdown would fork a child no stop reaches; `shuttingDown` is set before anything can ask.
     const turned = watchedBody(archive());
     const after = await host.install({ body: turned.body, name: "after.tar.gz" });
     check(
@@ -701,7 +661,6 @@ process.stdout.write("\nshutting a plugin host down, with somebody still sending
     stores.close();
   }
 
-  // Swept over all four because what is pinned is `exclusive`; `install` and `installFromSource` check for themselves, outside the helper.
   {
     const runtime: PluginRuntime = {
       launch(options) {
@@ -725,7 +684,6 @@ process.stdout.write("\nshutting a plugin host down, with somebody still sending
       api: { git: hostGit },
       runtime,
       timeouts: { start: 200, invoke: 200 },
-      // No network: this is about the claim `installFromSource` makes before it fetches anything.
       fetchArchive: () => Promise.resolve(new Response(new Uint8Array(archive()), { status: 200 })),
     });
     const source = { kind: "github", repo: "rends-east/reemoat-board", commit: "b".repeat(40) } as const;
@@ -746,7 +704,6 @@ process.stdout.write("\nshutting a plugin host down, with somebody still sending
     ];
     const sweep = async (): Promise<[string, string][]> => {
       const answers: [string, string][] = [];
-      // Serially, so each answers about the state this driver set rather than a neighbour's.
       for (const [name, run] of mutations) answers.push([name, answerOf(await run())]);
       return answers;
     };
@@ -767,7 +724,6 @@ process.stdout.write("\nshutting a plugin host down, with somebody still sending
       afterwards.map(([name, answer]) => `${name}: ${answer}`).join(", "),
     );
 
-    // `exclusive` answers busy for a shutdown too; the two that check for themselves say shutting_down.
     await host.shutdown();
     check("and a shutdown refuses all four", await sweep(), [
       ["remove", "busy"],
@@ -793,7 +749,6 @@ process.stdout.write("\na rollback that cannot put the tree back, and one that c
   const archive = (): Buffer => tarOf({ "plugin.json": manifestText(), "server.js": SERVER });
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
-  // A counted launch, so a launch that should not happen is a number rather than a late module-not-found.
   const counting = (): { runtime: PluginRuntime; launches: () => number } => {
     let launches = 0;
     return {
@@ -814,12 +769,10 @@ process.stdout.write("\na rollback that cannot put the tree back, and one that c
     };
   };
 
-  // A rollback that cannot put the tree back keeps the row, marks it failed and names both paths.
   {
     const pluginRoot = join(realpathSync(tmp("plugin-unrestored-")), "plugins");
     const stores = openStores({ path: join(tmp("plugin-unrestored-db-"), "d.db"), instanceId: "i_unrestored" });
     let puts = 0;
-    // The row refused and the tree carried off in one act: a failing rename is not portably producible, so its source is taken away instead.
     const records: PluginRecordStore = {
       list: () => stores.plugins.list(),
       get: (id) => stores.plugins.get(id),
@@ -856,22 +809,18 @@ process.stdout.write("\na rollback that cannot put the tree back, and one that c
     stores.pluginData.set("board", "card:1", JSON.stringify({ keep: true }));
     const launchedBefore = counted.launches();
 
-    // The same version again: the only path on which anything is moved aside.
     const blown = await put();
-    // The old restart is voided, so reading the row in the same tick would pass either way.
     await settle();
     check(
       "an update whose row will not land is refused",
       blown.kind === "refused" ? blown.code : blown.kind,
       "plugin_write_failed",
     );
-    // Kept: the row is the only thing that can say where the files are.
     check(
       "the row is still there rather than silently dropped",
       [records.has("board"), host.list().map((one) => one.id)],
       [true, ["board"]],
     );
-    // Failed rather than started: `entryFor` resolves the path the rename failed to produce.
     check("and it does not claim the plugin is running", host.list().map((one) => one.state), ["failed"]);
     const failure = host.find("board")?.failure ?? "";
     report(
@@ -897,15 +846,12 @@ process.stdout.write("\na rollback that cannot put the tree back, and one that c
     stores.close();
   }
 
-  // An `rm` failing inside a rollback must be reported and returned from, not thrown out of the catch in `install`.
   if (process.getuid?.() === 0) {
-    // A mode of 0o500 refuses root nothing, and faking the failure would answer is-this-covered with a false yes.
     process.stdout.write("  skip  running as root, for whom a read-only directory is not a refusal\n");
   } else {
     const pluginRoot = join(realpathSync(tmp("plugin-unremovable-")), "plugins");
     const holder = join(pluginRoot, "board");
     let bite = false;
-    // `seed` is the one hook between the row write and the end of the `try`; it takes the write bit off the directory the rollback needs.
     const shaky = {
       watchSessions: () => () => {},
       list: () => {
@@ -915,7 +861,6 @@ process.stdout.write("\na rollback that cannot put the tree back, and one that c
         throw new Error("the registry was being torn down");
       },
       get: () => undefined,
-      // Present because `syncContributions` calls through it; the cast hides a missing member from `typecheck`.
       sessionRuntime: { forgetStartRefusal: () => {}, forgetAvailability: () => {} },
     } as unknown as SessionRegistry;
 
@@ -936,13 +881,11 @@ process.stdout.write("\na rollback that cannot put the tree back, and one that c
     check("a plugin installs", (await put()).kind, "ok");
     const incumbent = host.find("board");
 
-    // A failed `discard` leaves the destination occupied, so the rename after it fails too; each assertion names its own half.
     bite = true;
     const outcome = await put().then(
       (answer) => (answer.kind === "refused" ? answer.code : answer.kind),
       () => "threw",
     );
-    // Put back before asserting, so a FAIL does not also leave a directory the temp sweep cannot remove.
     chmodSync(holder, 0o700);
     await settle();
 
@@ -952,14 +895,12 @@ process.stdout.write("\na rollback that cannot put the tree back, and one that c
       warnings.some((one) => one.startsWith(`could not remove ${join(holder, "1.0.0")}`)),
       warnings.join(" · ") || "nothing reported",
     );
-    // Identity, not presence: the failed build's `LivePlugin` sits in `live` under the same id.
     check("the incumbent is the plugin this host still holds", host.find("board") === incumbent, true);
     check(
       "and its row still names the version somebody installed, without claiming it runs",
       [stores.plugins.has("board"), host.list().map((one) => [one.id, one.version, one.state])],
       [true, [["board", "1.0.0", "failed"]]],
     );
-    // Checked against the disk: a row naming a path that is not there is the failure this arm replaced.
     const named = /are at (\S+)$/.exec(host.find("board")?.failure ?? "")?.[1] ?? "";
     report(
       "and the tree its row names is really where it says",
@@ -967,8 +908,6 @@ process.stdout.write("\na rollback that cannot put the tree back, and one that c
       host.find("board")?.failure ?? "nothing on the row",
     );
 
-    // `doRemove` drops the row and data before the tree, so a failed `rm` there must throw: no boot sweep would ever collect the leftover.
-    // The write bit comes off the root, which is what `rm` needs to unlink the entry.
     chmodSync(pluginRoot, 0o500);
     const refusedRemove = await host
       .remove("board")

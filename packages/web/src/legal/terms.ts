@@ -1,11 +1,10 @@
 import type { LegalDocument } from "../legal";
 import { OPERATOR } from "./operator";
 
-/** Adapted from 37signals' policies (CC BY 4.0, credited on the page); clauses that depart from the template do so on purpose. */
 export const TERMS_EN: LegalDocument = {
   doc: "terms",
   lang: "en",
-  effective: "2026-09-10",
+  effective: "2026-12-26",
   lead: `These terms govern your use of ${OPERATOR.tradingName}, the service operated at ${OPERATOR.instance}, and form a binding agreement between you and us. Read them before you create an account. The section on responsibility for your agents sets out obligations that differ materially from most services, and is the one to read first.`,
   sections: [
     {
@@ -18,15 +17,15 @@ export const TERMS_EN: LegalDocument = {
         },
         {
           kind: "para",
-          text: `"The Service" means the control plane and web application at ${OPERATOR.instance}, the ordering pages at ${OPERATOR.ordering}, and any machine you rent from us.`,
+          text: `"The Service" means the server and web application at ${OPERATOR.instance}, the ordering pages at ${OPERATOR.ordering}, and any machine you rent from us.`,
         },
         {
           kind: "para",
-          text: "The Service does not include the Reemoat software itself. That software is published under the GNU Affero General Public License v3.0-only, and you may run your own copy of it without agreeing to anything here. These terms govern the instance we operate, not the program.",
+          text: "The Service does not include the Reemoat software itself. That software is published under the Apache License, Version 2.0, and you may run your own copy of it without agreeing to anything here. These terms govern the instance we operate, not the program.",
         },
         {
           kind: "para",
-          text: "If you are reading this on a control plane somebody else runs, these terms are not yours and do not bind you. They name us, and we have no relationship with that operator. Ask whoever runs it for their own terms.",
+          text: "If you are reading this on a server somebody else runs, these terms are not yours and do not bind you. They name us, and we have no relationship with that operator. Ask whoever runs it for their own terms.",
         },
       ],
     },
@@ -51,6 +50,20 @@ export const TERMS_EN: LegalDocument = {
       ],
     },
     {
+      id: "workspaces",
+      heading: "Workspaces",
+      blocks: [
+        {
+          kind: "para",
+          text: "Work in the Service is organised in workspaces. A workspace's owners and admins decide who is in it and what each person may do; only an owner can delete it, which deletes its contents for everybody. If you are invited to somebody's workspace, they control it: they can remove you, and what you wrote there stays.",
+        },
+        {
+          kind: "para",
+          text: "If you own or administer a workspace, you are responsible for whom you let in, and for having the right to put other people's data there.",
+        },
+      ],
+    },
+    {
       id: "what-your-agents-do",
       heading: "What your agents do, you do",
       blocks: [
@@ -60,7 +73,7 @@ export const TERMS_EN: LegalDocument = {
         },
         {
           kind: "para",
-          text: "Reemoat runs coding agents on a machine you control, as a child process of a daemon running under your own user account. An agent has your user id, your home directory, your files, your SSH keys, your git credentials and your network. It is not sandboxed by us, we do not review what it does, and we cannot stop it. That is the same trade every coding agent on a laptop already makes; what we add is that it can be driven from a phone.",
+          text: "Reemoat runs coding agents on a machine you control, as a child process of a daemon running under your own user account. An agent has your user id, your home directory, your files, your SSH keys, your git credentials and your network. It is not sandboxed by us and we do not review what it does. A run can be stopped from the page by whoever started it, the agent's owner, or a workspace owner or admin, but stopping does not undo what was already done, and a machine that has lost its connection cannot be told until it reconnects. If you let other people start your agent, or set it to start by itself, it works with your access on your machine. That is the same trade every coding agent on a laptop already makes; what we add is that it can be driven from a browser, a phone and by other people you allow.",
         },
         {
           kind: "list",
@@ -87,7 +100,7 @@ export const TERMS_EN: LegalDocument = {
         },
         {
           kind: "para",
-          text: "We do not resell agent time and we do not see your agent credentials.",
+          text: "We do not resell agent time, and your sign-ins to those vendors stay on your machine. What you type into the page to set up your machine passes through our server, and environment variables you set on an agent are stored there.",
         },
       ],
     },
@@ -105,13 +118,14 @@ export const TERMS_EN: LegalDocument = {
             "A machine running macOS or Linux with Node.js version 24 or newer, which you either provide or rent from us.",
             "The agent command-line tools themselves, installed on that machine. The daemon installs and updates them from each vendor's own distribution channel unless you switch that off.",
             "Your own account with at least one agent vendor, or an inference provider key.",
-            "The Reemoat desktop app, for the supervising screen. A browser cannot take its place: reaching your machine needs a device key the app keeps in your operating system's keyring.",
-            "An outbound network connection from the machine to our relay. There is no inbound connection to your machine and no port to open.",
+            "A web browser, to use the Service.",
+            "An outbound HTTPS connection from the machine to our server. There is no inbound connection to your machine and no port to open.",
+            "The daemon on the machine updates itself to the server's release, unless you switch that off.",
           ],
         },
         {
           kind: "para",
-          text: "Your session history, your code and your agent credentials live in a database on your own machine, not on our servers. We describe exactly what does reach us in the Privacy Policy.",
+          text: "Your repositories and your sign-ins to agent vendors stay on your machine. Tasks, chats, documents, files and the record of what agents did are stored on our server. The Privacy Policy describes what reaches us.",
         },
       ],
     },
@@ -246,11 +260,11 @@ export const TERMS_EN: LegalDocument = {
       blocks: [
         {
           kind: "para",
-          text: "Your code and your conversations are yours. We claim no rights over them, we do not pre-screen them, and in the ordinary case they never reach us at all — they live on your machine.",
+          text: "Your code, tasks, chats and documents are yours, or belong to whoever you made them for. We claim no ownership of them and we do not pre-screen them. What you put into a workspace and what runs report is stored on our server, where we can read it, and you allow us to store, process and show it to the people who may see it, as far as needed to run the Service.",
         },
         {
           kind: "para",
-          text: "Nothing in these terms limits any right the GNU Affero General Public License v3.0-only grants you in the Reemoat software. Where these terms and that licence would disagree about what you may do with the software, the licence wins.",
+          text: "Nothing in these terms limits any right the Apache License, Version 2.0 grants you in the Reemoat software. Where these terms and that licence would disagree about what you may do with the software, the licence wins.",
         },
       ],
     },

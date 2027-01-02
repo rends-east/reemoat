@@ -1,20 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 
-// Trust on first use: pin the first key, accept the same one, refuse a different one. Only re-enrollment replaces it.
+const MAX_MACHINE_KEY_CHARS = 43;
 
-export type MachineKeyPin = "pinned" | "unchanged" | "mismatch";
-
-/** One conditional UPDATE, so the first of two racing dials wins and the second falls through to the comparison. */
-export function pinMachineKey(db: DatabaseSync, machineId: string, announced: string, now = Date.now()): MachineKeyPin {
-  const claimed = db
-    .prepare("UPDATE machines SET machine_key = ?, machine_key_set_at = ? WHERE id = ? AND machine_key IS NULL")
-    .run(announced, now, machineId);
-  if (claimed.changes === 1) return "pinned";
-
-  const held = machineKeyFor(db, machineId);
-  // null means the row is gone, which is not a key disagreement.
-  if (held === null) return "unchanged";
-  return held === announced ? "unchanged" : "mismatch";
+export function parseMachineKey(text: unknown): string | null {
+  if (typeof text !== "string") return null;
+  const value = text.trim();
+  if (value.length !== MAX_MACHINE_KEY_CHARS) return null;
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  return value;
 }
 
 export function machineKeyFor(db: DatabaseSync, machineId: string): string | null {

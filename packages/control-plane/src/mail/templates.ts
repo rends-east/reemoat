@@ -1,5 +1,3 @@
-// Pure functions with no templating engine: every value that reaches HTML goes through esc. A link is always a full URL, never a bare code.
-
 export interface Template {
   subject: string;
   text: string;
@@ -14,7 +12,6 @@ function esc(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
-// The one HTML shape. Inline styles and system fonts: mail clients strip style blocks and fetch no webfonts.
 function document(parts: { heading: string; paragraphs: string[]; action?: { label: string; url: string } }): string {
   const body = parts.paragraphs.map((line) => `    <p style="margin:0 0 16px">${line}</p>`).join("\n");
   const action =
@@ -71,7 +68,6 @@ export function registrationConfirm(a: LinkArgs): Template {
   };
 }
 
-/** Must not name the account: the request was anonymous, so naming it would make this an address oracle. */
 export function registrationNotice(a: { instance: string; signInUrl: string; forgotUrl: string }): Template {
   const heading = "Somebody tried to sign up with your address";
   const paragraphs = [
@@ -149,7 +145,6 @@ export function emailVerify(a: LinkArgs): Template {
   };
 }
 
-/** Names the new address by its domain only; the reader may be the victim of a takeover. */
 export function emailChanged(a: { instance: string; name: string; newDomain: string }): Template {
   const heading = "The address on your account changed";
   const paragraphs = [
@@ -181,5 +176,25 @@ export function testMessage(a: { instance: string; sentBy: string }): Template {
       `${a.sentBy} sent this from ${a.instance} to check that outgoing mail is configured.\n\n` +
       `It arrived, so registration and password resets will too.\n`,
     html: document({ heading, paragraphs }),
+  };
+}
+
+export function securityNotice(a: { what: string; at: string }): Template {
+  const advice = "If this was not you, change your password, check your sign-in methods under your account, and tell whoever runs this server.";
+  return {
+    subject: `${a.what} on ${PRODUCT}`,
+    text: `${a.what}, ${a.at} UTC.\n\n${advice}\n`,
+    html: document({ heading: a.what, paragraphs: [`This happened on your ${PRODUCT} account at ${a.at} UTC.`, advice] }),
+  };
+}
+
+export function workspaceInvitation(a: { workspace: string; inviter: string; url: string }): Template {
+  const who = a.inviter === "" ? "Somebody" : a.inviter;
+  const heading = `You are invited to ${a.workspace}`;
+  const paragraphs = [`${esc(who)} invited you to the workspace <strong>${esc(a.workspace)}</strong> on ${PRODUCT}.`, "If you did not expect this, ignore this message."];
+  return {
+    subject: `${who} invited you to ${a.workspace} on ${PRODUCT}`.replace(/[\r\n]+/g, " "),
+    text: `${who} invited you to the workspace "${a.workspace}" on ${PRODUCT}:\n\n${a.url}\n\nIf you did not expect this, ignore this message.\n`,
+    html: document({ heading, paragraphs, action: { label: "See the invitation", url: a.url } }),
   };
 }

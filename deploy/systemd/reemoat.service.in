@@ -1,35 +1,23 @@
-# The daemon's unit, rendered by deploy/install.sh. A --user unit: a system one would run every agent as root. It starts at boot
-# only with lingering on, which install.sh turns on (Q4.106).
-
 [Unit]
 Description=@DESC@
 Documentation=https://github.com/rends-east/reemoat
-# The daemon dials out to a relay and wants an address before it starts.
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 WorkingDirectory=@REPO_ROOT@
-# systemd's own PATH holds no Nix, nvm or fnm node, so this is the operator's at install time.
 Environment=PATH=@PATH@
-# The wrapper reads it on every start, and nothing passes on the installing shell's: without it the unit reads the default file.
-# Quoted: systemd splits on whitespace, and a path under $HOME may hold a space.
 Environment="REEMOAT_ENV_FILE=@ENV_FILE@"
 ExecStart=@EXEC@
 
-# Always and not on-failure: the daemon exits 0 on SIGTERM, and a clean exit is still an outage.
 Restart=always
 RestartSec=10
 
-# Above the daemon's own 25s hard exit, or an orderly stop becomes a SIGKILL.
 TimeoutStopSec=30
 
-# SIGTERM to the daemon alone, so that it runs its own shutdown; SIGKILL to what is left, the agents' process groups included.
 KillMode=mixed
 
-# A build killed for memory is that build's failure: by default systemd stops the daemon and every agent with it (Q4.133).
-# A systemd older than 243 ignores this.
 OOMPolicy=continue
 
 [Install]

@@ -4,9 +4,12 @@ paths:
   - packages/web/src/ui/kit/*
   - packages/web/src/ui/settings/*
   - packages/web/scripts/webcheck.kit.ts
+  - packages/web/scripts/webcheck.kit-more.ts
 ---
 
 # One control per question
+
+The distances, sizes and standards of the new kit `@reemoat/ui` are `packages/ui/README.md`; this file is the older `bits.tsx` and `ui/kit/`.
 
 Two files of primitives, not a library (Q3.683): `ui/bits.tsx` (`Button`, `IconButton`,
 `TwoStep`, `Dropdown`, `Menu`, the class constants) and `ui/kit/` (the families since).
@@ -18,7 +21,7 @@ local component.**
 | Type a value | a `Field` around an `<input className={FIELD}>`, on a leaf screen |
 | Choose one of N | `Dropdown` — `variant="field"` in a form, `"row"` in a settings group, `"icon"` in a toolbar |
 | Pick several | a native `<input type="checkbox" className={CHECKBOX}>`, in the palette's ink |
-| On or off | `SwitchRow`; No folder in the folder tree's head is a checkbox, on the owner's word (Q3.753) |
+| On or off | `SwitchRow` |
 | Go deeper | `LinkRow` |
 | Do one thing | `ActionRow` (`tone="danger"` for a one-tap act that ends something) |
 | Act on a record | `RowMenu` with `RowAction`s; a destructive act confirms through `TwoStep` |
@@ -48,7 +51,7 @@ declared, so it cannot be written as `${CONTROL}`.
   `triggerIn`, never `document.activeElement` (the body after a click, in WebKit).
 - **No native `<select>` anywhere in `src/`** (Q3.463).
 - Every popover is one box: `MENU_BOX`, and `MENU_PANEL` (capped at `MENU_MAX_PX`) for
-  `Menu` and `Dropdown`; the composer's two menus cap it at their own height.
+  `Menu` and `Dropdown`.
 
 ## A settings screen is a stack of groups (Q3.686)
 
@@ -58,16 +61,12 @@ bordered box of rows split by hairlines, an optional footer. **A row is exactly 
 table, `EmptyRow`, or a `TwoStep` row (`TWO_STEP_ROW`) whose rest is a `DangerRow` or a
 `Button`. Any other shape is a kit entry first.
 
-- The box is `edge-strong` and its rows carry no border, so a row's glyph identifies it
-  (`web-shell.md`). A record row may end in one `Button size="sm"`. A box with no control
+- The box is `edge-strong` and its rows carry no border, so a row's glyph identifies it. A record row may end in one `Button size="sm"`. A box with no control
   (the log) is `still` and takes the hairline.
 - **The box never clips**: popovers are absolute, so `GROUP_ROW`'s `first:`/`last:` rounding
   rounds the corner rows' fill.
 - A table whose rows can arm a `TwoStep` is `table-fixed` with column widths; the armed row
   is one cell spanning them (Q3.218).
-- **Nothing appears inside a screen**: every form and one-time secret is a leaf
-  (`SettingsLeaf`); a secret is minted on the row's tap, never on mount, and handed over in
-  module state (Q3.549).
 - A group title never repeats the screen's name; such a first group is untitled.
 - **A subline wraps; a title truncates.** A switch, choice or dropdown row's subline takes a
   second line on a phone rather than losing its end. A title keeps a 40% floor against a long
@@ -82,10 +81,8 @@ for a consequence at rest, six words at most; an act's consequence in its confir
 its leaf; no caveat, no meta text, nothing restating a heading. An error goes under the group
 (`Group`'s `error`), never inside the box.
 
-**Nothing here is selectable**: the app's body refuses selection and only the conversation,
-a task's written words and a text field take one (`web-transcript.md`, Q3.717, Q3.746). A value somebody needs elsewhere
-gets a `CopyButton`, never `select-text`; `OneTimeSecret`'s `select-all` is the one
-exception, being what its own toast falls back on.
+A value somebody needs elsewhere gets a `CopyButton`, never `select-text`; `OneTimeSecret`'s
+`select-all` is what its own toast falls back on.
 
 ## A label beside its control
 
@@ -112,3 +109,7 @@ through `RowMenu`, and two censuses by file (boxes drawn by hand, muted paragrap
 count sites, not words (Q3.544 refused a word budget). Every checkbox in `src/` carries
 `CHECKBOX`. The Dropdown's refusal looks (a disabled trigger keeps its border, a refused
 option its reason at full strength) are `webcheck.refusing-controls.ts`'s.
+
+## Layers, menus, days and tables (`ui/kit/`)
+
+`Popover`, `ActionMenu` and `RowActions` stand on one `Floating`: portalled to the body at `z-[55]`, placed by the pure `place` (under its anchor or at a point, flipped up where there is more room, held 8px inside the window, its height cap the room it really has and a menu ending on a whole row). Escape goes through `useDismissible("menu")`, a press outside closes the top layer and with a mouse goes on to what was pressed (`swallowsPress`: kept from what lies below only on a dialog's grey ground, and under a finger when the menu is a sheet), the anchor leaving the page or its scroller closes, and a layer opened from a layer is inside it (`LayerContext`), so a dropdown or a flyout never closes its parent. Under 640px a popover is a sheet and a menu's submenu slides in place with Back; elsewhere it is a flyout opened by hover after 120 ms with a safe triangle toward it. `DayField` and `Calendar` work on `YYYY-MM-DD` strings and UTC arithmetic in `days.ts`; `Table` is a real `<table>` with its whole row pressable through the first cell's link. It measures itself and never the window: a column goes below its `hideBelow` (`HIDE_AT`), or earlier while the first one has less than `MIN_FIRST_PX`, and below `PHONE_AT` a row is two lines; the first cell is told which columns are gone, so a page never asks `useMedia` for it. `QuietPick` is a value that opens a searchable `role="listbox"` on `Floating` (look `value` or `chip`), so no column, table cell or popover cuts it; the sessions app's `Dropdown` is untouched. A flyout stays open while the pointer is inside the triangle from where it left the open row to the flyout's near edge, and a layer ignores its anchor leaving a scroller for its first 250 ms. A window key handler asks `keysFree` first, or a letter typed in an open menu also acts on the page. `webcheck.kit-more.ts` holds placement, days, menu model and table model by table.

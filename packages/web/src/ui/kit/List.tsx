@@ -6,15 +6,9 @@ type Glyph = ComponentType<{ size?: number | string; className?: string; "aria-h
 
 const ROW = GROUP_ROW;
 
-/** A record list's table inside a Group's box: `TH` on the head row, `TD` on every cell, corner cells round themselves. */
 export const TABLE = "w-full text-sm";
-export const TH = `px-4 py-2 text-left ${SETTINGS_HEADING}`;
 export const TD = "px-4 py-2 align-middle";
 
-/**
- * A band of settings: an optional caps header, one bordered box of rows, and an optional footer. The box is edge-strong
- * because its rows are controls and carry no border of their own; `still` gives a box holding no control the hairline.
- */
 export function Group({
   title,
   count,
@@ -29,14 +23,10 @@ export function Group({
   title?: string;
   count?: string;
   action?: ReactNode;
-  /** A consequence at rest, six words at most (Q3.544); never an explanation of the rows above it. */
   footer?: ReactNode;
-  /** A failure about these rows, drawn under the box rather than inside it as another row. */
   error?: ReactNode;
   still?: boolean;
-  /** For content that is itself one bordered control, such as a command line or a log: no box around a box. */
   unboxed?: boolean;
-  /** The box as wide as what it holds: a destructive TwoStep's whole rest at rest, and its question once armed (Q3.738). */
   fit?: boolean;
   children: ReactNode;
 }): ReactNode {
@@ -52,7 +42,7 @@ export function Group({
       {unboxed ? (
         children
       ) : (
-        <div className={`divide-y divide-edge rounded-lg border ${still ? "border-edge" : "border-edge-strong"} ${fit ? "w-fit max-w-full" : ""}`}>
+        <div data-ground="" className={`divide-y divide-edge rounded-lg border ${still ? "border-edge" : "border-edge-strong"} ${fit ? "w-fit max-w-full" : ""}`}>
           {children}
         </div>
       )}
@@ -73,7 +63,6 @@ function RowText({
   detail?: ReactNode;
   muted?: boolean;
 }): ReactNode {
-  // A floor rather than min-w-0: a long value beside a badge otherwise truncates the title to a few letters.
   return (
     <span className="min-w-[40%] flex-1">
       <span className={`block truncate text-sm ${muted === true ? "text-muted" : ""}`}>{title}</span>
@@ -83,7 +72,6 @@ function RowText({
   );
 }
 
-/** Goes deeper: a title, the value it holds, and a chevron. The whole row is the control. */
 export function LinkRow({
   title,
   value,
@@ -97,7 +85,6 @@ export function LinkRow({
   title: ReactNode;
   value?: ReactNode;
   subline?: ReactNode;
-  /** A second line under the subline, for a fact that would truncate away if joined to it. */
   detail?: ReactNode;
   glyph?: ReactNode;
   badge?: ReactNode;
@@ -105,7 +92,7 @@ export function LinkRow({
   onClick: () => void;
 }): ReactNode {
   return (
-    <button type="button" disabled={disabled} onClick={onClick} className={`${ROW} tap ${disabled ? "" : "hover:bg-raised"}`}>
+    <button type="button" disabled={disabled} onClick={onClick} className={`${ROW} tap ${disabled ? "" : "hover:bg-hover"}`}>
       {glyph}
       <RowText title={title} subline={subline} detail={detail} muted={disabled} />
       {badge}
@@ -115,32 +102,6 @@ export function LinkRow({
   );
 }
 
-/** A fact nobody edits here. A machine-written value is mono and takes the step below the line, as every path does. */
-export function ValueRow({
-  title,
-  value,
-  subline,
-  mono = false,
-  badge,
-}: {
-  title: ReactNode;
-  value?: ReactNode;
-  subline?: ReactNode;
-  mono?: boolean;
-  badge?: ReactNode;
-}): ReactNode {
-  return (
-    <div className={ROW}>
-      <RowText title={title} subline={subline} />
-      {badge}
-      {value !== undefined && value !== null && (
-        <span className={`min-w-0 max-w-[60%] truncate text-muted ${mono ? "font-mono text-2xs" : "text-sm"}`}>{value}</span>
-      )}
-    </div>
-  );
-}
-
-/** Does one thing: the title is the verb, and the trailing glyph says it acts rather than goes somewhere. */
 export function ActionRow({
   title,
   subline,
@@ -153,7 +114,6 @@ export function ActionRow({
   title: ReactNode;
   subline?: ReactNode;
   glyph: Glyph;
-  /** `danger` for a one-tap act that ends something, such as signing out; never a fill, and one per view. */
   tone?: "plain" | "danger";
   busy?: boolean;
   disabled?: boolean;
@@ -161,7 +121,7 @@ export function ActionRow({
 }): ReactNode {
   const still = busy || disabled;
   const ink = tone === "danger" ? "text-danger" : "";
-  const hover = still ? "" : tone === "danger" ? "hover:bg-danger/10" : "hover:bg-raised";
+  const hover = still ? "" : tone === "danger" ? "hover:bg-danger/10" : "hover:bg-hover";
   return (
     <button type="button" disabled={still} aria-busy={busy || undefined} onClick={onClick} className={`${ROW} tap ${ink} ${hover}`}>
       <RowText title={title} subline={subline} muted={disabled} />
@@ -170,10 +130,6 @@ export function ActionRow({
   );
 }
 
-/**
- * A destructive TwoStep at rest, sized to its label: across a whole row a double tap would land on the act (Q3.218). `whole`
- * fills a box as wide as it (`Group`'s `fit`), which widens for the question (Q3.738).
- */
 export function DangerRow({
   label,
   icon,
@@ -193,7 +149,6 @@ export function DangerRow({
       disabled={disabled}
       onClick={onClick}
       className={`tap items-center gap-2 text-sm font-medium text-danger hover:bg-danger/10 disabled:text-faint ${
-        // As tall as the armed row's padding round its buttons, so a one-line question moves nothing below it.
         whole ? "flex min-h-12 rounded-lg px-4" : `-mx-2 inline-flex ${CONTROL} rounded-md px-2`
       }`}
     >
@@ -203,15 +158,4 @@ export function DangerRow({
   );
 }
 
-/** The box around a TwoStep that stands for a whole row, the same height in both arms, so nothing below it moves when it arms. */
 export const TWO_STEP_ROW = "min-h-11 px-4 py-1.5";
-
-/** A list with nothing in it says so inside its box, on the rows' axis rather than centred under them. */
-export function EmptyRow({ children, action }: { children: ReactNode; action?: ReactNode }): ReactNode {
-  return (
-    <div className={ROW}>
-      <span className="min-w-0 flex-1 text-sm text-muted">{children}</span>
-      {action}
-    </div>
-  );
-}

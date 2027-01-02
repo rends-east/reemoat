@@ -1,77 +1,119 @@
 # Deploying Reemoat
 
-Two **deployments** ship from this repository, and three *services*: the control
-plane is two containers from one image. Install the deployment — or the
-deployments — a given machine should run; `install.sh control-plane` brings the
-relay up beside the API and asks no extra questions.
+Two things are deployed from this repository: the **team server**, once, and a **daemon** on each machine that runs
+agents.
 
-| | `control-plane` | `relay` | `daemon` |
-|---|---|---|---|
-| How many | one per fleet | one, beside it | one per host that runs agents |
-| Typically lives | a Linux box with a public address | the same box | wherever the code you work on lives, usually behind NAT |
-| Runs as | **a container**, under Docker | the same image, second container | a launchd / systemd *user* unit |
-| Needs | Docker with the compose plugin, git, node (for `deploy/`'s own probes) | — | Node ≥ 24, pnpm and git ≥ 2.31 |
-| Builds on update | its image — the API and the relay, no web bundle | the same image | nothing |
-| Holds | the Ed25519 key that signs every token | every daemon's tunnel, and nothing durable | your sessions, their worktrees, your agents' logins |
-| Restart costs | nothing anyone is holding | **every tunnel in the fleet**: ~10–45s of reconnecting per open session, every in-flight request | **every live session becomes `interrupted`** |
+| | team server | daemon |
+|---|---|---|
+| How many | one | one per host that runs agents |
+| Put up with | `deploy/team.sh up` | the one-line installer, or `deploy/install.sh daemon` |
+| Runs as | three containers: PostgreSQL, identity, team | a launchd / systemd *user* unit |
+| Needs | Docker with the compose plugin, git | Node ≥ 24, pnpm and git ≥ 2.31 |
+| Update | `deploy/team.sh update` | `deploy/deploy.sh` |
+| Holds | accounts, the key that signs every token, the team's work and files | your sessions, their worktrees, your agents' logins |
+| Restart costs | a few seconds; daemons link again by themselves | **every live session becomes `interrupted`** |
 
-**More than one relay is possible and is its own document** —
-[`RELAYS.md`](RELAYS.md). Read it *before* the first daemon enrolls rather than
-when you need it: two values are baked into every daemon at enrollment and
-changing either costs a visit to every machine.
+## The team server
 
-That last row is the whole reason the first two are separate. The API's inputs
-move constantly and the relay's move rarely, so as one container the cheap deploy
-paid the expensive price every time.
+`deploy/team.sh` runs the whole team server with Docker: PostgreSQL, the identity server and the team server, which is
+the one address. The page, sign-in, the team API and the machines' links are all on it.
 
-They share a repository because `packages/control-plane` imports the root `src/`
-(`../../../src/token.js` and friends), so neither can be checked out alone.
-That is the whole of what they have in common.
+```sh
+git clone https://github.com/rends-east/reemoat.git ~/srv/reemoat
+cd ~/srv/reemoat
+deploy/team.sh up --url https://team.example   # first time: settings, build, start, the first account's password
+deploy/team.sh status                          # each service, and whether it answers
+deploy/team.sh logs team                       # or postgres, identity; -f follows
+deploy/team.sh down                            # stop; everything is kept
+deploy/team.sh update                          # build this checkout, back up, restart, wait for health
+deploy/team.sh backup [folder]                 # database, accounts and files together
+deploy/team.sh restore <folder>                # asks first; the stack must be down
+deploy/team.sh admin users                     # cpctl admin, inside the identity container
+deploy/team.sh two-factor-off <name|address>   # somebody lost every second-step method, a sole admin too
+```
 
-Neither has a build step *in the checkout*: both run from source under `tsx`, and
-neither compiles anything at all now that the web bundle has left the image — a
-control-plane host needs no pnpm, no `node_modules` and no particular Node version — see
-[`docker/README.md`](docker/README.md), which is where everything about that
-service's deployment now lives.
+The first `up` writes `~/.reemoat/team.env` with made-up secrets, readable by you alone, and prints the password of the
+account `admin` once. The administrator's key that `admin` uses is kept beside it in `team-admin.env`. A backup holds
+both files and so every secret of the server: keep it off this computer, and as closely as you would keep them.
 
-**The control plane has no unit.** `install.sh control-plane` builds an image and
-brings up a compose stack; there is one way to run it, and `deploy/compose.sh` is
-the wrapper everything goes through. `deploy/run-cp.sh` is on no code path any more but is deliberately still here:
-a rendered unit's `ExecStart` points at it, so removing it from the checkout
-takes the service down at the next *reboot* — measured, `EX_CONFIG` and a
-ten-second crash loop. It goes in the commit that removes the last unit.
+The server listens on `127.0.0.1:7890`. `REEMOAT_TEAM_PUBLISH` and `REEMOAT_TEAM_PORT` change that. Mail and other
+identity settings (`REEMOAT_CP_*`) go in the same file.
 
-A launchd or systemd unit left over from an
-earlier install is not migrated automatically, and `deploy.sh` **refuses to run**
-while one is present: the reset would delete the program that unit execs, and
-nothing would fail until the next reboot. `install.sh control-plane` refuses too
-when there is a populated `~/.reemoat/control-plane.db` and no volume to read
-instead — starting there would mint a new signing key and un-enroll the fleet
-while looking perfectly healthy. Follow the migration runbook in
-`docker/README.md`; the database holds the fleet's signing key and has to be
-carried across by hand.
+The address is written into the accounts' tokens and into every machine that joins, so choose it before the first `up`.
+A machine joins with the command the page gives, `curl -fsSL <address>/install.sh | sh -s -- --enroll-code <code>`, and
+the installer links its daemon to the team server by itself. `/v1/admin` is not reachable through the server.
 
-## Install
+`team.yml` is that stack: project `reemoat-team`, services `postgres`, `identity` and `team`, volumes `reemoat-team-db`,
+`reemoat-team-identity` and `reemoat-team-files`. Only `team` publishes a port. It builds two images from the one
+`Dockerfile`: the default target, tagged `reemoat/team-identity`, and `--target team`.
+
+### TLS and a proxy in front
+
+**TLS is your own proxy's**, in front of the server. The proxy must keep `Host`, send `x-forwarded-for` and
+`x-forwarded-proto`, and pass WebSocket upgrades under `/team/`. For an `https` address the first `up` sets
+`REEMOAT_TEAM_TRUSTED_PROXY_HOPS=1`; with nothing in front it must be 0.
+
+**Raise its body limit, or uploads break and nothing here can tell you.** An attachment may be 100 MiB, and a proxy that
+refuses it does so before the daemon sees the request.
+
+| | |
+|---|---|
+| nginx | `client_max_body_size 110m;` (the default is **1 MB**) |
+| Caddy | no limit by default |
+| Cloudflare | 100 MB on the free and Pro plans, and not configurable |
+
+### The pages identity serves
+
+Besides the page itself, the identity server serves the screens whose flows begin in a mail client: `/register`,
+`/confirm`, `/forgot`, `/reset`, `/verify` and the three legal documents. **`mail.public_url` must point at the
+address people open**, since every confirmation, reset, verify and invitation link is built from it.
+`REEMOAT_CP_INSTALL=0` turns off `GET /install.sh`, which is how the next machine joins.
+
+### Rotating the signing key
+
+```sh
+deploy/team.sh admin signingkeys       # what exists, and which one signs
+deploy/team.sh admin rotatekey         # mint a new one; the OLD one goes on signing
+deploy/team.sh admin retirekey <kid>   # the switch: the next token is signed by the oldest key left
+```
+
+A daemon is handed the signing keys when it enrolls and at no other time, so after `rotatekey` enroll each machine again
+with a new code before `retirekey`, which is refused while a machine has not been handed the new set. `--force` retires
+anyway, for a leaked key: those machines refuse tokens signed by the new key until they enroll again.
+
+`REEMOAT_CP_KEY_SECRET` wraps the private keys in identity's database; `team.sh` makes one on the first `up`. The service
+refuses to start without the same value, so a backup must hold both, and it does.
+
+## A machine that runs agents
 
 ### The one-liner
 
 On a machine that has nothing on it yet:
 
 ```
-curl -fsSL https://github.com/rends-east/reemoat/releases/latest/download/install.sh | sh
+curl -fsSL https://team.example/install.sh | sh
 ```
 
-**Three ways to say which control plane, and the download URL is not one of
+with your server's address: the page prints it whole. Each release carries the same file as `install.sh`. Take it from the
+release's own page: while the older system is still live, releases of this one are not marked `latest`, and
+`releases/latest` gives the **older** installer.
+
+A computer holds one Reemoat daemon: both systems use the same service name, `~/.reemoat`, port `7887` and
+`~/srv/reemoat`. The installer stops, before it changes anything, where a daemon is joined to another server. To move it:
+`--uninstall`, then `mv ~/.reemoat ~/.reemoat.old`, then install again. Its sessions and worktrees stay in that folder.
+
+**Three ways to say which server, and the download URL is not one of
 them.** `--url` (or `REEMOAT_CONTROL_PLANE`) wins outright. Failing that, a copy
-**served by a control plane** carries that control plane's own origin, which is
-what Settings → Machines prints and why there is nothing to type there. Failing
-both — which is this command, fetched from the repository — it **asks**, with no
+**served by the server** carries its own origin, which is
+what the page's **Add a machine** prints and why there is nothing to type there. Failing
+both — which is the release's copy — it **asks**, with no
 default: a download URL says where the software is, and letting it also mean
 "and join the author's fleet" is how a self-hoster's laptop ends up somewhere
 they did not choose by pressing Enter.
 
 The served copy is `text/plain` so it can be read in a browser before it is piped
-into a shell; the release asset is the same file with no address in it.
+into a shell; the release asset is the same file with no address in it. The script
+still calls that server a control plane: it is the address `deploy/team.sh` puts up.
 
 What it does, in order: refuses a Linux that does not run systemd, before it asks
 for anything; checks this machine has git and a node ≥ 24 (installing
@@ -93,7 +135,7 @@ Two things it asks for, and one it is only ever handed:
 |---|---|
 | signing in | name or email and a password, read off `/dev/tty` with echo off. The session it mints is revoked before the script exits. It creates no account: where `registration.enabled` is on it prints `<control-plane>/register`, which is the one sign-up form there is |
 | an API key | pasted at the menu, or `REEMOAT_API_KEY=rk_…` (or `--api-key`, which is visible in `ps`). Used in memory to mint one code, then dropped; it is never written to disk |
-| a setup code | `--enroll-code ec_…` — a flag, never a question. The app shows the whole command for a machine that was added and never set up (Settings → Machines → the machine → **Setup command**), and `cpctl provision` prints a code. Single-use, one hour, worth exactly one machine: it signs in to nothing and creates nothing. On a host already joined to that control plane it re-enrolls the daemon in place, and a code the daemon cannot redeem puts the previous settings back |
+| a setup code | `--enroll-code ec_…` — a flag, never a question. The page shows the whole command when a machine is added (**Add a machine**), and `cpctl provision` prints a code. Single-use, one hour, worth exactly one machine: it signs in to nothing and creates nothing. On a host already joined to that control plane it re-enrolls the daemon in place, and a code the daemon cannot redeem puts the previous settings back |
 
 Flags: `--url`, `--api-key`, `--enroll-code`, `--label`, `--dir` (default
 `~/srv/reemoat`), `--ref`, `--node`, `--agent-source vendor|npm`,
@@ -109,8 +151,8 @@ nothing is run as root at all. The run's last lines say whether the daemon comes
 after a reboot, with the command where it does not. Reemoat's own state is under
 `~/.reemoat` and the checkout. The
 coding-agent CLIs are not part of `pnpm install` — nothing vendors them any more —
-but are installed by `deploy/agents.sh`, when somebody chooses **Set up** in the
-app or `--install-agents` names them — claude, codex, opencode and
+but are installed by `deploy/agents.sh`, when somebody chooses **Set up** on the
+page or `--install-agents` names them — claude, codex, opencode and
 cursor with each vendor's own installer into the vendors' own directories
 (`~/.local/bin`, `~/.local/share/claude`, `~/.local/share/cursor-agent`,
 `~/.codex`, `~/.opencode`), because none of those installers is relocatable, and
@@ -150,7 +192,7 @@ deletes the data too, and always asks first, naming the database, the checkout,
 every worktree and the desktop app's daemons for other servers under
 `~/.reemoat/servers` — each of those a database and working copies of its own;
 `--yes` answers. Neither retires the machine row — that is one tap
-in Settings → Machines, and doing it here would mean the uninstall path held a
+in the page's list of machines, and doing it here would mean the uninstall path held a
 credential.
 
 ⚠ Under `curl … | sh` the script's **stdin is the download**, so every question
@@ -158,510 +200,107 @@ is asked on `/dev/tty` and nothing here reads stdin. With no terminal it prints
 the non-interactive invocation and exits rather than silently skipping the
 questions.
 
-
-The two roles need different things from the host, so they are two blocks
-rather than one. **The control plane needs no `pnpm install`** — its
-dependencies, its Node and its web bundle are all built into the image, and a
-checkout with an empty `node_modules` installs it perfectly well. Verified by
-doing exactly that from a fresh clone.
+### From a clone
 
 ```sh
-# the machine that will be the control plane — docker, git and node, no pnpm
-git clone https://github.com/rends-east/reemoat.git ~/srv/reemoat
-cd ~/srv/reemoat
-deploy/install.sh control-plane
-```
-
-```sh
-# each machine that will run agents — this one does need the workspace
 git clone https://github.com/rends-east/reemoat.git ~/srv/reemoat
 cd ~/srv/reemoat
 pnpm install --frozen-lockfile
 deploy/install.sh daemon
 ```
 
-Run it once per role. **From a terminal it is a wizard** and walks the whole way;
-run by a script it is a plain installer (see below).
+From a terminal it is a wizard; run by a script it is a plain installer. It asks how the daemon should decide who is
+asking: a shared secret for a single machine with no server, or enrollment against a server, with the address (by default
+`http://127.0.0.1:7890`) and a code made there (`deploy/team.sh admin addmachine`, then `admin enroll`, or the page's
+command). The daemon binds `127.0.0.1`; the team server is reached over a link the daemon dials.
 
-`install.sh control-plane` does not ask about the web UI. The gate is built into
-the image and served with no switch — it has to be, since password recovery
-depends on it — and the *app* is not in the image at all. The corollary is worth
-knowing: running `pnpm web:build` on the host changes nothing that is served,
-because nothing mounts `dist` unless you uncomment the line
-`docker/compose.yml` carries for it. It asks who should be able to reach the service,
-**including where the relay is published**, which is a second listener separate from the API: leaving that
-to its `0.0.0.0` default is how an operator who chose "this machine only" ended up
-publishing one anyway. It writes the answers, starts it, and catches the admin API
-key the control plane prints exactly once on its first start, saving it to
-`~/.reemoat/cpctl.env`. That key is stored only as a hash, so if nobody catches
-it the only way back is deleting the database — and it is still in the service's
-log afterwards, which the installer now says out loud and chmods accordingly. It
-then offers to create the first person and prints their user id and a one-time
-password, which they sign in to the app with and must change there.
-
-`install.sh daemon` asks how the daemon should decide who is asking. If a control plane was installed on
-the same machine, the first option registers this host and mints an enrollment
-code **for you** — the two `cpctl` calls that used to be a checklist. Otherwise it
-takes a control-plane URL and a code you minted there, or generates a shared
-secret for a single machine with no control plane at all.
-
-It no longer asks **how browsers will reach this daemon**, because there is one
-answer: through the control plane's relay. That question existed while a machine's
-`baseUrl` was its routing policy, and the defect it was written to fix — a wizard
-registering a machine as relay-only while the daemon went on listening on
-`0.0.0.0:7887`, a listener on every interface that the registry said did not
-exist — is now unreachable rather than fixed. `.env.example` binds `127.0.0.1`,
-which is the setting that actually makes the relay the only entrance.
-
-`install.sh control-plane` no longer asks whether to **enable** the relay either.
-It is required: every daemon dials it and every request goes through it, so a
-control plane without one is a fleet nobody can reach, and `pnpm cp` refuses to
-start rather than pretend otherwise.
-
-So both roles on one machine is two commands, and a split fleet is two commands
-plus one `cpctl admin enroll` on the control plane, whose output the daemon's
-wizard asks for.
-
-**A separate clone is the right shape**, as above, rather than deploying from the
-directory you edit in. `deploy.sh` moves the checkout with `git reset --hard`; it
-refuses to run against a dirty working tree, but a clone you never edit is the
-version of that rule you cannot trip over.
+A separate clone is the right shape rather than the directory you edit in: `deploy.sh` moves the checkout with
+`git reset --hard`, and refuses a dirty tree.
 
 ### Without a terminal
 
-With stdin or **stderr** not a tty — or with `--non-interactive` — nothing is
-asked. The environment file is written from the matching `.env.example`, the
-daemon's unit is rendered into `~/.reemoat/<label>.pending` (the control plane
-has none — nothing is created, so nothing can start it), and the service is
-**not** started,
-because starting an unconfigured one means a supervisor retrying it every ten
-seconds. Fill the file in and run it again; that run installs the unit, removes the
-staged copy, and starts it.
+With stdin or **stderr** not a tty, or with `--non-interactive`, nothing is asked. The environment file is written from
+`.env.example`, the unit is rendered into `~/.reemoat/<label>.pending`, and the service is **not** started, because an
+unconfigured one would be retried every ten seconds. Fill the file in and run it again; that run installs the unit,
+removes the staged copy and starts it. A run against an already configured file does start it, which is what keeps
+`install.sh` callable from a script.
 
-Four details, each of which was once wrong:
+### The environment file
 
-* The tty test is stdin and **stderr**, not stdout. Every prompt is written to
-  stderr and only `ask`'s return value goes to stdout, so testing stdout meant
-  `install.sh control-plane | tee install.log` silently became the plain installer.
-* The condition is "the environment file is still byte-for-byte the example", not
-  "this run created it". Otherwise a wizard interrupted at a prompt left the raw
-  example in place, and the next run took the "existing, left alone" branch —
-  skipping the interview and this guard with it.
-* The interview writes to a copy and moves it into place only after the last
-  question. `cmp` alone was not enough: the control-plane wizard writes the bind
-  address and *then* asks for the port, so an interrupt in between left a file that
-  differed from the example and the next run skipped everything again — this time
-  starting a half-configured service.
-* The unit is **staged outside `~/Library/LaunchAgents`**, in `~/.reemoat/`.
-  launchd bootstraps every plist in that directory at login and the template carries
-  `RunAtLoad` and `KeepAlive`, so writing it there and printing "not started"
-  produced exactly the ten-second crash-loop the message exists to avoid, beginning
-  at the next reboot. `launchd.plist(5)` says a plist is only *expected* to end in
-  `.plist`, which is a convention rather than a promise, so a `.plist.pending`
-  sibling is not a safe place to leave one either. systemd does not autostart an
-  un-enabled unit, so the same code path behaved oppositely on its two halves.
+Nothing in this repository reads a `.env` file on its own. The daemon's is `~/.reemoat/daemon.env`, seeded from
+`.env.example`, moved by `REEMOAT_ENV_FILE`, and created `0600` inside a `0700` directory. The daemon exits 2 without
+`REEMOAT_TOKEN` or `REEMOAT_AUTH=signed`. `REEMOAT_UNIT_PATH` replaces the `PATH` baked into the unit, needed only on a
+machine with two copies of `node` or `git`.
 
-A non-interactive run against an **already configured** file does start the
-service. That is the update path, and it is what keeps `install.sh` callable from a
-script.
-
-### The environment files
-
-Nothing in this repository reads a `.env` file on its own. There is no dotenv
-dependency and no `--env-file` anywhere, so the environment is whatever the
-supervisor was given, and these files are where the wrappers read it from:
-
-| Service | File | Seeded from | Override with |
-|---|---|---|---|
-| `daemon` | `~/.reemoat/daemon.env` | `.env.example` | `REEMOAT_ENV_FILE` |
-| `control-plane` | `~/.reemoat/control-plane.env` | `packages/control-plane/.env.example` | `REEMOAT_CP_ENV_FILE` |
-| `relay` | the control plane's, exactly | — | `REEMOAT_CP_ENV_FILE` |
-
-**One file for both containers, deliberately.** They are two processes of one
-deployment and the database path, the relay port and the issuer have to agree
-between them or the pair does not work at all — a second file would be a second
-place for them to disagree, silently, with a relay answering 401 to every request
-because its `iss` no longer matches.
-
-#### What a browser is served
-
-**The gate, and nothing else.** Nine addresses — `/register`, `/confirm`,
-`/forgot`, `/reset`, `/verify`, the three legal documents, and `/app` — served by
-the control plane itself, from a bundle in its image. Not a separate service:
-same process, same port, same container.
-
-They are served because their flows *begin in a mail client*: `/confirm`,
-`/reset` and `/verify` are links somebody opens in a browser, and
-`POST /v1/forgot` is the only remedy this service has for a forgotten password.
-`/app` is where each of them ends — the page saying the product is an app, with a
-download link where `REEMOAT_CP_APP_DOWNLOAD_URL` names one.
-
-**The app itself is not in the image and cannot be served from it.** The Reemoat
-app carries its own copy of the interface, compiled into its binary, and never
-downloads one. `/` and every address belonging to the app answer the JSON error
-envelope — a **closed list** rather than an SPA fallback, so this is a property of
-the image rather than of routing.
-
-What does not change either way: `/health`, every `/v1` route, `/install.sh`, the
-relay listener, the tunnel endpoint, enrollment, tokens, grants. `docs/API.md` has
-the table.
-
-⚠ **`mail.public_url` must point at whatever serves those nine addresses.** Every
-confirmation, reset, verify and invitation link is built from it. Pointed
-somewhere that does not serve them, they land on the error envelope —
-`GET /v1/admin/settings` and `cpctl admin settings` report it as a problem when it
-names a control plane with no gate. The gate also takes a **pasted link or code**,
-for the case a mail client rewrites the URL and drops the fragment the token rides
-on.
-
-⚠ **Serving the whole app is not an option any more, and the variable that offered
-it is deleted.** A browser holds no device key, so it cannot open the encrypted
-channel a daemon is reached through — it could load the client and reach no machine
-at all. `pnpm web` in dev is what replaced the checkout case; nothing serves a built
-copy over HTTP. Q1.649.
-
-`REEMOAT_CP_INSTALL=0` turns off `GET /install.sh`, which is how the next machine
-joins. It is the only variable of its shape left — *either* a boolean *or* a path —
-and `=1` means the built-in default, because `deploy/bootstrap.sh` really is in the
-image.
-
-Two more overrides exist and are install-time rather than runtime.
-`REEMOAT_CPCTL_ENV` moves the admin-key file. `REEMOAT_UNIT_PATH` replaces the
-`PATH` baked into the unit outright — needed only on a machine with two copies of
-`node` or `git`, where the resolved one is put ahead of the system
-directories and `install.sh` says so, naming the directory's mode if it is writable
-by more than its owner.
-
-Both are created `0600` inside a `0700` directory, beside the databases.
-
-The daemon exits 2 without `REEMOAT_TOKEN` (or `REEMOAT_AUTH=signed`), and the
-control plane exits 2 without `REEMOAT_CP_RELAY_URL`. Everything else on the
-control plane has a default, which is exactly why its file is still worth
-reading: the API is published on `127.0.0.1`, so out of the box it is a control
-plane nothing outside that machine can reach.
-
-Two settings decide whether a fleet works at all:
-
-* `REEMOAT_CP_PUBLISH` — `127.0.0.1` by default, deliberately: this process
-  holds the signing key, so exposing it should be a decision. It is the host side
-  of the published port; `REEMOAT_CP_HOST` is the *in-container* bind and is
-  pinned to `0.0.0.0` by `deploy/docker/compose.yml`, so editing it has no
-  effect. Put a TLS terminator in front rather than publishing wide and
-  unencrypted; browsers hold API keys against this origin. On Linux a published
-  port is a DNAT rule evaluated before the chain `ufw` writes to, so name one
-  interface address rather than `0.0.0.0`.
-* `REEMOAT_CP_RELAY_URL` — the address daemons will dial, and it is **required**:
-  every request to every machine goes down the tunnel its daemon holds, so a
-  control plane without a relay is a fleet nobody can reach, and `pnpm cp`
-  refuses to start rather than pretend otherwise. It must be the URL clients use,
-  not the bind address: derived from the latter you get `http://0.0.0.0:7889`,
-  which works nowhere.
-
-## Update
+## Update a daemon
 
 ```sh
-deploy/deploy.sh                          # to origin/main, whatever this host runs
-deploy/deploy.sh --ref v1.2.3             # or any commit-ish
-deploy/deploy.sh --service daemon         # just one, on a host running both
-deploy/deploy.sh --force                  # redo the current commit
+deploy/deploy.sh                    # to origin/main
+deploy/deploy.sh --ref v1.2.3       # or any commit-ish
+deploy/deploy.sh --force            # redo the current commit
 ```
 
-With no `--service` it acts on whatever is installed here, so the same command is
-correct on a control-plane VPS and on a daemon host.
-
-It fetches, refuses a dirty tree, resets to the ref, installs dependencies if the
-manifests moved, and then does per-service work based on **what actually
-changed**:
+It fetches, refuses a dirty tree, resets to the ref, installs dependencies if the manifests moved, and then acts on what
+changed:
 
 | Changed | Effect |
 |---|---|
-| any `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` | `pnpm install`, **only on a host running the daemon**. No restart on its own |
-| `src/**`, `packages/control-plane/**`, `packages/web/**`, `deploy/docker/**`, `.dockerignore`, the manifests | the image rebuilds, **once**, for both containers |
-| the rebuilt image having a **different id** | control plane recreates |
-| that **and** `src/relay/**`, `src/{token,auth,http,cors}.ts`, `packages/control-plane/src/relay/**`, `store.ts`, `keys.ts`, `schema.sql`, the manifests | relay recreates — and *only* then |
-| `deploy/docker/compose.yml`, `deploy/compose.sh` | both recreate |
-| no relay container existing yet | relay is created, whatever the diff says |
-| `src/**`, `scripts/daemon.ts`, root `package.json`, `deploy/run-daemon.sh` | daemon restarts |
-| `deploy/launchd/**`, `deploy/systemd/**` | the daemon's unit re-rendered and reloaded, which restarts it |
+| any `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` | `pnpm install`; no restart on its own |
+| `src/**`, `scripts/daemon.ts`, root `package.json`, `deploy/run-daemon.sh` | the daemon restarts |
+| `deploy/launchd/**`, `deploy/systemd/**` | the unit is re-rendered and reloaded, which restarts it |
 
-Two things in that table are worth reading twice.
+Only the root `package.json` names what the daemon loads, so a dependency of the web page moving restarts nothing. Then
+it waits for `GET /health` and exits non-zero if the daemon does not answer.
 
-**A change under `packages/web` costs a rebuild, and what it rebuilds is the
-gate.** That directory is still on `CP_IMAGE_INPUTS` as a whole prefix, because
-the gate is built from `packages/web/src` plus `gate.html`, `vite.gate.config.ts`,
-`tsconfig.json` and `public/` — a narrower pattern is one that misses a rebuild,
-and `cp_image_fingerprint` would then inspect an image that was never built and
-report "unchanged". What *has* changed is the blast radius: a screen somebody sees
-after signing in is in the app's bundle, which this image does not carry, so it
-costs no deploy here at all. And the relay is recreated only when the image moved
-**and** something the relay is actually built from moved with it, so none of this
-drops a tunnel.
-
-What is left of the old escape-hatch paragraph is its one true half: a host
-directory still cannot reach the container through the environment alone, because
-`compose.yml` declares the volumes and `compose.sh` execs one fixed `-f`. The
-commented web-bundle mount it argued about is gone with the variable that would have
-named it — there is no browser UI to mount.
-
-**The recreate is decided by what the image is, not by the paths.** A rebuild
-whose layers all came from cache produces byte-identical layers and config and
-nothing is recreated, so the path list above is what triggers a *build*; the
-measurement is what triggers a restart. It errs safely — a cold cache says
-"changed" when nothing did, and `compose up -d` is idempotent, so a wrong guess
-costs a log line.
-
-The measurement is `cp_image_fingerprint` and deliberately not `.Id`. With the
-containerd image store `.Id` is the OCI index digest, which buildkit re-exports
-on every build: three cached builds of an unchanged tree gave three ids while
-`.RootFS` and `.Config` were byte-identical, so this used to recreate the control
-plane on every deploy that rebuilt.
-
-`src/**` still affects both, because both use it — but now it means "rebuild the
-image" on one side and "restart the process" on the other, from one diff.
-
-**Installing a dependency and restarting a service are separate rows, and that
-is deliberate.** Only the *root* `package.json` names what the daemon loads, so
-only it restarts one. `packages/web/package.json` and `pnpm-lock.yaml` trigger
-the install and nothing else: they were once part of the restart test, which
-meant a lucide-react bump turned every live session `interrupted` to deliver a
-change to a bundle the daemon does not serve. The cost of the narrower rule is
-stated rather than hidden — a transitive dependency of the daemon that moves in
-the lockfile alone reaches the running process at its *next* restart, which is
-what a running process does with its already-loaded modules regardless.
-
-**`deploy/` is not exempt from its own gating.** A changed wrapper restarts the
-service that runs it, and a changed unit template is re-rendered here rather than
-waiting for somebody to run `install.sh` again. Before those two rows existed, a
-new `KeepAlive` or `TimeoutStopSec` was checked out and took effect never.
-
-Finally it waits for `GET /health` on each service and exits non-zero if one does
-not answer, so "deployed" means more than "the supervisor did not complain". Every
-target is probed even when an earlier one failed: they used to abort the loop, so
-on a host running both, a daemon that failed its probe left the control plane
-un-restarted and unmentioned, after the checkout had already moved.
-
-Three cases report `skipped` rather than failing, and none of them fails the
-deploy: no environment file, an environment file that will not source, and a
-relay-only daemon with `REEMOAT_PORT=0`, which has no port to probe and no way to
-learn one. The probe uses `curl` where it exists and node where it does not, so a
-slim image without curl does not report every service as dead.
+A daemon linked to a team server also does this by itself when the server is newer: `deploy/selfupdate.sh`, launched as a
+job of its own, runs `deploy/deploy.sh --ref` and goes back if the new release does not answer. See `docs/TEAM.md`;
+`REEMOAT_SELF_UPDATE=off` turns it off. Its lines are in the daemon's log, and under systemd in
+`journalctl --user -u reemoat-update`.
 
 ### Rolling back
 
-`deploy/deploy.sh --ref <older-sha>`. There is no separate mechanism: a deployment
-is a checkout, and pinning the commit is the whole of it.
+`deploy/deploy.sh --ref <older-sha>`: a deployment is a checkout, and pinning the commit is the whole of it.
 
-On a host running the **published** image instead of a built one, the equivalent is
-the image tag. Every release publishes `sha-<12>` alongside the version tag, and
-that one is stable by construction — point `REEMOAT_CP_IMAGE` at the older of the
-two and `deploy/compose.sh pull && deploy/compose.sh up -d`. The recreate is
-decided the same way it always is, by `cp_image_fingerprint`, which reads what the
-image *is* rather than where it came from.
-
-## Operating
+## Operating a daemon
 
 | | launchd (macOS) | systemd (Linux) |
 |---|---|---|
-| Unit | `~/Library/LaunchAgents/com.reemoat.<service>.plist` | `~/.config/systemd/user/reemoat-<service>.service` |
-| Logs | `~/Library/Logs/reemoat/<service>.log` | `journalctl --user -u reemoat-<service>` |
-| Restart | `launchctl kickstart -k gui/$(id -u)/com.reemoat.<service>` | `systemctl --user restart reemoat-<service>` |
-| Stop | `launchctl bootout gui/$(id -u)/com.reemoat.<service>` | `systemctl --user stop reemoat-<service>` |
+| Unit | `~/Library/LaunchAgents/com.reemoat.daemon.plist` | `~/.config/systemd/user/reemoat-daemon.service` |
+| Logs | `~/Library/Logs/reemoat/daemon.log` | `journalctl --user -u reemoat-daemon` |
+| Restart | `launchctl kickstart -k gui/$(id -u)/com.reemoat.daemon` | `systemctl --user restart reemoat-daemon` |
+| Stop | `launchctl bootout gui/$(id -u)/com.reemoat.daemon` | `systemctl --user stop reemoat-daemon` |
 
-**This table is the daemon's.** The control plane has no unit, no plist and no
-journal; its equivalents are `deploy/compose.sh ps`, `logs`, `up -d` and `down`.
+It is a **user** service: everything it stores lives under `$HOME`, and it must not run as root, or every agent it spawns
+runs as root.
 
-The daemon is a **user** service: everything it stores lives under `$HOME`, and it
-must not run as root, or every agent it spawns runs as root.
+* **systemd**: a `--user` unit starts at boot only for a user with lingering on. Both installers turn it on before the
+  first start, and say so where it is still off.
+* **launchd**: a `gui/` agent starts when that user logs in, not at boot, because agent sign-ins live in the login
+  keychain. A headless Mac needs automatic login.
 
-That has one setup consequence per platform, and neither is optional:
+Another init system: `deploy/run-daemon.sh` reads the environment file and `exec`s the daemon; point anything at it.
+`install.sh daemon` and the restart half of `deploy.sh` will not work there, and say so.
 
-* **systemd** — a `--user` unit starts at boot only for a user with lingering on;
-  without it the service stops when your last session ends and does not come back
-  after a reboot. Both installers turn it on before the first start:
-  `loginctl enable-linger` unprivileged, and where the system refuses that, one
-  question and `sudo loginctl enable-linger <user>` (above). The answer is read off
-  `/var/lib/systemd/linger/<user>`, the file logind reads at boot, and both say so
-  where it is still off.
-* **launchd** — a `gui/` agent starts when that user logs in, not at boot, and
-  that is by design: agent sign-ins live in the login keychain. A headless Mac
-  needs automatic login enabled.
+A daemon kept to its owner's computer (`pnpm client local-only on`) dials no server until `local-only off`.
 
-Neither applies to the control plane any more, and that is one of the clearer
-wins in moving it into a container: a stack under `restart: unless-stopped` is
-supervised by the system Docker daemon, so it survives logout and reboot with no
-lingering and no automatic login.
+## An older server, with a relay
 
-### If you put a proxy in front
-
-Nothing here ships one, and `install.sh` recommends one twice: for TLS in front of
-a service bound to loopback, and because `x-forwarded-for` is only worth believing
-when something you control wrote it. If you have one, **it needs one setting**.
-
-**Raise the body limit, or uploads break and nothing here can tell you.** An
-attachment may be 100 MiB, and it streams straight through the relay to the daemon
-— no service in this repository buffers it or caps it below that. A proxy that
-does refuses with a 413 of its own, *before* the daemon sees the request, so the
-chip in the composer shows a failure the daemon has no record of.
-
-| | |
-|---|---|
-| nginx | `client_max_body_size 110m;` — the default is **1 MB**, which refuses almost every attachment |
-| Caddy | no limit by default; only set `request_body { max_size }` if you want one |
-| Cloudflare | 100 MB on the free and Pro plans, and **not configurable** — an attachment at the cap will not fit through it |
-
-110m rather than 100m: `Content-Length` counts the whole request, and the file is
-not the whole request.
-
-Also give it a generous read timeout on `POST /sessions/:id/uploads`. The client
-allows a slow upload up to 45 minutes and gives up on **stalling** rather than on
-duration; a proxy that times out on duration will cut a transfer that is working.
-
-### Backing up the control plane
-
-**One command, and it is not optional.**
-
-```sh
-deploy/backup.sh --schedule        # daily at 04:17, via this host's own init
-deploy/backup.sh                   # or take one now
-```
-
-The volume holds `signing_keys.private_pem` — the Ed25519 key that mints every
-token in the fleet — plus every user, password hash, machine, grant, and the SMTP
-password. A daemon holds the key set it enrolled with and takes later ones off its tunnel
-dial, and that dial is authenticated by a tunnel key whose hash is in this file
-too — so losing it is not a service to restore: it is a fresh enrollment code typed
-on every machine in the fleet, by whoever owns it. `deploy/docker/README.md` says
-so under *Migrating*, and until `backup.sh` existed the only thing this repository
-offered was the five-line `VACUUM INTO` in that same file — a technique, never a
-schedule, sitting inside a section about Time Machine.
-
-`VACUUM INTO` rather than a copy, because the database runs in WAL mode and the
-file on disk is not the database. It runs against the live service and needs no
-downtime; each snapshot is verified with `PRAGMA integrity_check` before it counts
-as one, kept 0600, and fourteen are retained.
-
-⚠ **`--schedule` puts snapshots on the host they came from, which is not a
-backup.** It removes the failure where nobody ever takes one; copying them off is
-still yours. `--dir` points it at whatever you sync.
-
-### Rotating the fleet's signing key
-
-```sh
-pnpm cpctl admin signingkeys     # what exists, and which one signs
-pnpm cpctl admin rotatekey       # mint a new one; both are published, the OLD one goes on signing
-pnpm cpctl admin fleet           # who has not been offered the new key set yet
-pnpm cpctl admin retirekey <kid> # the switch: the next token is signed by the oldest key left
-pnpm cpctl admin retirekey <kid> --force   # the same, with machines still behind: for a leaked key
-```
-
-**Two acts, and no visit to any machine.** A root key vouches for the signing
-keys in a *statement*, and the relay hands the newest statement to every daemon
-on its tunnel dial; a daemon that is already dialled in is told there is a newer
-one on the relay's next ping and redials for it. So `rotatekey` reaches the fleet
-by itself, within about a ping for machines that are online and on the next dial
-for the rest, and because the **oldest** active key keeps signing, nothing stops
-verifying in between. `retirekey` is the switch — and it is **refused** while a
-dialled-in machine has not been offered the statement yet, naming the machines
-as `admin fleet` lists them. `--force` retires anyway, which is what a leaked
-key calls for: those machines refuse tokens until their next dial, and
-restarting the relay makes every daemon dial at once. No more than 16 keys may
-be active at a time — as many as a statement names — so `rotatekey` is refused
-there until one is retired.
-
-**What a retire costs, forced or not.** Every capability an app holds was signed
-by the key just retired, and the relay stops verifying a retired key within a
-second. An app mints a new one only 90 s before the old one expires, so with the
-default 300 s lifetime every app reads its machines as unreachable for up to
-210 s; nothing is lost, and each comes back by itself. A link between two
-machines carries a 90-day capability, and that stays refused until its owner's
-app is next opened. And the count is of machines that have not been *offered*
-the statement, not of machines that took it: a daemon that was offered one and
-refused it is not in it.
-
-For a leaked database that is the whole remedy: `rotatekey`, restart the relay,
-`retirekey` — with `--force` where a machine too old to take a statement is
-still dialled in. Tokens the old key signed stop verifying at each daemon as it
-takes the statement that no longer names it, not 300 s later.
-
-⚠ **A daemon older than this takes no statement** — `cpctl admin fleet` lists it
-as *announces none* — and for that machine rotation is still what it was: it
-verifies against the set it captured at enrollment. Updating it is enough: a key
-it holds introduces the root, a since-retired one too while the announcement has
-room for it (eight entries, handovers and active keys first). Past that it has to
-be re-enrolled. The control plane still refuses to retire the last active key.
-
-⚠ **`cpctl` and the control plane are updated together, the control plane
-first.** On a control plane from before statements `rotatekey` makes the new
-key sign at once, so `rotatekey` and `retirekey` look for the root first and
-stop, saying so, where there is none.
-
-### Keeping the keys off the host
-
-Two separate things, and neither is on by default.
-
-**The database at rest.** Set `REEMOAT_CP_KEY_SECRET` in the control plane's env
-file and the private keys in the database are stored wrapped under it; the first
-start wraps what is there and scrubs the plain copies out of the file and its
-write-ahead log. Snapshots and backups made before that start still hold the
-key in the clear, so after first setting the secret run `rotatekey` and then
-`retirekey` once: the key that signs from then on was never stored unwrapped.
-A root made on this host before the secret is in those backups as well, and
-handing it over, below, is what leaves them behind. From then on the service
-**refuses to start** without the same value rather than mint a key no daemon
-holds, so keep it somewhere the backups are not — a snapshot together with that
-value is the signing key again.
-`compose.yml` pins it empty on the relay, which shares the database file and
-loads no private key. It protects a copied file or a leaked backup; somebody
-running code on the host can still ask the service to sign.
-
-**The root.** By default the control plane makes the root itself and keeps its
-private half in the database, which is what makes rotation need no ceremony. To
-keep it somewhere the control plane's host cannot reach:
-
-```sh
-pnpm cpctl root new --out ~/reemoat-root.pem     # on YOUR machine; prints the public half
-pnpm cpctl admin root adopt '<that public jwk>'  # the server signs the handover, then erases its own
-pnpm cpctl admin keyset draft | pnpm cpctl root sign --key ~/reemoat-root.pem | pnpm cpctl admin keyset install
-```
-
-From then on the last line is how a statement is made, after every `rotatekey`
-and every `retirekey` — which say so — and `retirekey` is refused until a
-statement names the key that would sign next. The draft is the server's own
-word for which keys to vouch for, so `root sign` prints its issuer, its version
-and every key id to stderr before signing — stdout stays the statement, so the
-pipe is unchanged — and refuses a draft in which an id is not its key's own.
-Pass `--expect <kid,kid,...>` with the ids you mean to vouch for, and it
-refuses a draft that names anything but exactly those.
-
-What it buys: somebody who takes the host can use the signing key they find
-there, and cannot make the fleet accept one of their own, so
-`rotatekey` + sign + `retirekey` from your machine ends it. What it costs: that
-file is now the one thing that cannot be lost.
-
-### Another init system
-
-Not required, and less required than it was. The **control plane** needs none at
-all — it is a container. For the **daemon**, `deploy/run-daemon.sh` is an ordinary
-program that reads the environment file and `exec`s the service; point anything
-at it. `install.sh daemon` and the restart half of `deploy.sh` are what will not
-work there, and they say so rather than guess.
+A server installed before the team server (`install.sh control-plane`, with its relay) is not migrated here, and nothing
+in this checkout runs it: leave its checkout on the tag `v0.16.0`, where its documents and
+`deploy.sh` are, and do not point that checkout's update at a later ref, which no longer knows `--service control-plane`.
+Nothing here reads or changes its database. That database holds the fleet's signing key, so keep backing it up with that
+checkout's `deploy/backup.sh`.
 
 ## Continuous deployment
 
-**Nothing deploys on a push, deliberately.** `.github/workflows/check.yml` runs
-the checks and stops there. Beside it, `.github/workflows/deploy.yml` is a
-`workflow_dispatch` and nothing else — no push trigger, no schedule — and it
-deploys the **control plane only**. The workflow itself decides nothing: it
-checks out the ref and calls `deploy/ci-deploy.sh`, which is where the secret
-guard, the CI gate and the ssh live so that `deploycheck` can drive every branch
-of them with no host and no secrets.
+**Nothing deploys on a push.** `.github/workflows/check.yml` runs the checks and `scan.yml` reads pull
+requests for vulnerabilities. Two workflows deploy, both by hand:
 
-**That script refuses to deploy a daemon**, rather than merely not offering to,
-and the reason is the daemon's restart cost: on a machine where you develop and
-run agents at once, a deploy interrupts every turn in flight and drops every
-pending approval. The sessions come back `interrupted` and resume; the
-half-finished work in them does not. So a daemon stays `deploy/deploy.sh
---service daemon`, run by a person on the host, in front of the work it costs.
+- `deploy-team.yml` updates the team server with `deploy/ci-team.sh`, which checks the ref out on the host and runs
+  `deploy/team.sh update`. Its environment, secrets and refusals are in [docs/TEAM.md](../docs/TEAM.md#updating). A
+  failed health check fails the job and prints how to go back to the backup.
+- `deploy.yml` updates a **control plane** of the older system, with `deploy/ci-deploy.sh`. From a branch of the older
+  code it works as before. Here it refuses a ref with no such service before it reaches the host.
 
 ## Releasing
 
@@ -707,7 +346,7 @@ are deliberately awkward to type. `deploycheck` drives all of it with no registr
 and no forge.
 
 **What it publishes:** a GitHub Release whose notes are the changelog section, and
-`ghcr.io/rends-east/reemoat/control-plane` under three tags — the version, a
+`ghcr.io/rends-east/reemoat/team-identity` (the identity server's image) under three tags — the version, a
 `sha-<12>`, and `latest`. No rolling `0.1` or `0`: under SemVer a 0.x minor is the
 breaking one, so those names would promise stability they cannot keep. Build
 provenance is attested, verifiable with `gh attestation verify`.
@@ -719,46 +358,7 @@ first. `RELEASE_PLATFORMS` is the one variable that changes it — and the price
 admission is a matching matrix entry in `check.yml`, so `imagecheck` gets there
 first.
 
-### Running the published image
+**The older system follows other names.** Its image is `control-plane`, which nothing here pushes, and the release is not
+marked `latest` unless the repository variable `RELEASE_MARK_LATEST` is `1`: set it when the older system is retired.
 
-**A host is in one mode or the other, and `REEMOAT_CP_IMAGE` is what says
-which.** A registry-qualified ref pulls; a bare one builds. Set it in the control
-plane's env file and `deploy.sh` follows it:
-
-```bash
-# in the control plane's env file
-REEMOAT_CP_IMAGE='ghcr.io/rends-east/reemoat/control-plane:v0.4.0'
-```
-
-```bash
-deploy/deploy.sh --service control-plane     # pulls, then restarts only what moved
-```
-
-`deploy.sh` prints `source: pull` or `source: build` on every run, so the mode is
-in the log rather than inferred from which line produced output.
-`REEMOAT_CP_SOURCE=build|pull` overrides the derivation for the one ambiguous
-case — an image loaded locally under a registry-shaped name — and an unrecognised
-value is refused rather than defaulted.
-
-In pull mode there is no diff to consult, so the pull is unconditional and
-`CP_IMAGE_INPUTS` does not apply: `CP_IMAGE_INPUTS` is a *guess* at what a build
-would produce, and against a registry the ref names exact bytes. Everything
-downstream is unchanged — `cp_image_fingerprint` inspects the local image either
-way, so `CP_IMAGE_MOVED` and the `RELAY_INPUTS` rule that decides whether the
-fleet's tunnels drop behave exactly as they do after a build.
-
-⚠ **This used not to work, and the instructions above are the fix.** They
-previously said to set the variable in the env file and then use `compose.sh`
-directly — and the env-file half was inert: compose gives the *shell environment*
-precedence over `--env-file` for `${...}` interpolation, and `compose.sh` exported
-its own default before compose ever ran. Measured, `deploy/compose.sh config` with
-a registry ref in that file still printed `image: reemoat/control-plane:current`.
-There is one resolver now (`cp_image_ref` in `lib.sh`), every script reads it, and
-`deploycheck` asserts no script holds a second copy of the default.
-
-⚠ **`install.sh` still only builds.** First-time setup on a pull host is
-`install.sh` for the env file and the stack, then set the variable and
-`deploy.sh`.
-
-⚠ **The published image is `linux/amd64` only** (`RELEASE_PLATFORMS`), so an
-arm64 host still builds.
+`deploy/team.sh` builds its images from the checkout and pulls none of these.

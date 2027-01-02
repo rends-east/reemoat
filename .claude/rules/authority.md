@@ -13,7 +13,7 @@ paths:
 `packages/control-plane` is the **Authority**: who somebody is, which devices they
 signed in from, which machines exist, who owns them and who may reach them — not where
 the work is. `docs/AUTHORITY.md` is the document. **The directory keeps its name**: a
-rename would touch the Dockerfile and `.dockerignore`, `RELAY_INPUTS`, `compose.yml`,
+rename would touch the Dockerfile and `.dockerignore`, `team.yml`,
 deploy scripts, `paths:` globs and imports for no behaviour (`CLAUDE.md`'s `remoslop`
 warning). The boundary is **checked** instead.
 
@@ -26,22 +26,19 @@ sign-ins and nothing running — only while nothing running *needs* a read from 
 this process holds the Ed25519 key that mints every token; it must not also hold
 anybody's source.
 
-**Four facts it keeps**, each about reachability or its own: tunnel presence
-(`relay_tunnels`, `machine_last_seen`), what a daemon announced on the handshake
-(`machines.daemon_*`), which of one owner's machines may open a channel to which
-(`machine_links`, withheld by `account_permissions` and `machine_permissions`), and mail
-waiting to go out. A message between agents waits on the sending daemon, never here
-(Q7.150). A session title, transcript index, file listing or turn count would not
-qualify.
+**What it keeps** is about reachability or its own: which of one owner's machines may message which
+(`machine_links`, withheld by `account_permissions` and `machine_permissions`), and mail waiting to go
+out. A message between agents waits on the sending daemon, never here (Q7.150). A session title,
+transcript index, file listing or turn count would not qualify.
 
 ## The two ratchets
 
-In `relaycheck` under **"what the Authority may reach"**, compared against the tree as
+In `identitycheck` under **"what the Authority may reach"**, compared against the tree as
 it is, so widening is a diff. Neither is a security boundary.
 
-1. **Imports.** `packages/control-plane/src/**` reaches the root for exactly five files:
-   `src/{token,auth,cors,http}.js` and `src/relay/protocol.js`. **That list is also
-   `deploy/docker/Dockerfile`'s COPY lines**: a sixth import changes both, or the image
+1. **Imports.** `packages/control-plane/src/**` reaches the root for exactly four files:
+   `src/{token,auth,cors,http}.js`. **That list is also
+   `deploy/docker/Dockerfile`'s COPY lines**: a fifth import changes both, or the image
    fails at runtime. A negative control asserts nothing under `src/session`,
    `src/registry`, `src/acp/` or `src/runtime/` is in it.
 2. **Route paths.** No path names `sessions`, `prompts`, `agents`, `worktrees`,
@@ -54,15 +51,14 @@ from it.**
 
 ## It serves the gate, never the app
 
-**Nine addresses** from `packages/web/dist-gate`: the five gate screens, the three legal
-documents, `/app`. **A closed list, not an SPA fallback**: `/` and every app address
+**Eight addresses** from `packages/web/dist-gate`: the five gate screens and the three legal
+documents. **A closed list, not an SPA fallback**: `/` and every app address
 answer the error envelope; the product is not in the image.
 
 - **The gate has no off switch.** `/confirm`, `/reset` and `/verify` are opened by a mail
   client and `POST /v1/forgot` is the only password recovery, so `main.ts` resolves the
   directory and reads no environment value for it.
-- **No variable serves the app; `REEMOAT_CP_WEB` is deleted.** A browser holds no device
-  key and could reach no machine. The app compiles `packages/web` into its binary.
+- **No variable serves the app; `REEMOAT_CP_WEB` is deleted.** The team server serves the page.
 - **`REEMOAT_CP_INSTALL` is the one boolean-or-path variable left**; `deploycheck` reads
   its three spellings of off and three of the default off `main.ts`. It has a default
   because `deploy/bootstrap.sh` is in the image.
@@ -79,7 +75,7 @@ answer the error envelope; the product is not in the image.
 - **`migrate()` may only add, and `CP_SCHEMA_VERSION` may not move for an addition**:
   an older build ignores a nullable column it never selects. A bump makes
   `checkSchemaVersion` refuse the file, `main.ts` exit 2, and the unit crash-loop,
-  taking the relay and the fleet's reachability with it.
+  taking sign-in with it.
 - **Each table touched needs its own `table_info` reader.** `has()` asks `machines`;
   reusing it keeps the guard false for ever, re-attempting the `ALTER` on every open by
   both processes, with only `addColumn`'s duplicate-name clause (a one-shot window, not a
@@ -90,3 +86,9 @@ answer the error envelope; the product is not in the image.
   `CREATE INDEX IF NOT EXISTS` there, named explicitly.
 - **`deploycheck` reads the whole body, comments included, and refuses the two
   destructive keywords anywhere in it.** Prose must avoid them too.
+
+## Easy to undo by accident
+
+- `defer` bodies in `app.ts` must stay synchronous: `drainDeferred` does not await them before `store.close()`, so an async one loses its mail or writes on shutdown.
+- `/health` needs no sign-in: its `database` field stays a fixed word, never the driver's error text, which carries the database file path.
+- No `await` or `return` between `BEGIN` and `COMMIT` in `app.ts`: one SQLite connection serves all requests, so others' writes would join the open transaction.

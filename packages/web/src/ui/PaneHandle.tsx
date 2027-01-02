@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PaneWidth } from "./paneWidth";
 
-/**
- * A drag writes only the custom property; with `setPointerCapture` there is nothing to leak when this unmounts, but read the unmount effect below.
- * `cursor-col-resize` is the app's one cursor exception (`webcheck` allow-list); `pointerdown` arms, `pointerup` commits, `pointercancel` reverts.
- */
 export function PaneHandle({
   pane,
   label,
@@ -12,7 +8,6 @@ export function PaneHandle({
   className,
   style,
 }: {
-  /** A module singleton: an object literal would resubscribe on every render. */
   pane: PaneWidth;
   label: string;
   sign: 1 | -1;
@@ -28,10 +23,8 @@ export function PaneHandle({
   };
   const resolve = (): number =>
     pane.clamp(Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(pane.prop)));
-  /** Cached because this renders on every streamed token; dropped on a committed-width change, a resize and each `pointerdown`. */
   const cached = useRef<number | null>(null);
   const declared = (): number => (cached.current ??= resolve());
-  // After the commit, so the next render reads the stylesheet rather than the stale inline value.
   useEffect(() => {
     cached.current = null;
   }, [announced]);
@@ -43,10 +36,8 @@ export function PaneHandle({
     return () => void window.removeEventListener("resize", forget);
   }, []);
 
-  /** Carries the pointer id so a second pointer's release cannot end the first one's drag. */
   const from = useRef<{ id: number; x: number; width: number } | null>(null);
   const owns = (event: React.PointerEvent<HTMLDivElement>): boolean => from.current?.id === event.pointerId;
-  /** A bare click must commit nothing, or it would store the stylesheet's width as a chosen one. */
   const moved = useRef(false);
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
@@ -80,7 +71,6 @@ export function PaneHandle({
     else apply(settled);
   };
 
-  // Unmounting mid-drag is not a `pointercancel`: no terminal event arrives, so revert the property here, as a cancel.
   useEffect(
     () => () => {
       if (from.current === null) return;
@@ -97,7 +87,6 @@ export function PaneHandle({
   const onPointerCancel = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (owns(event)) finish(false);
   };
-  // A lost capture (another element, or a `releasePointerCapture`) ends the gesture, or `from` would block every later press.
   const onLostPointerCapture = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (owns(event)) finish(false);
   };
@@ -120,7 +109,6 @@ export function PaneHandle({
       role="separator"
       aria-orientation="vertical"
       aria-label={label}
-      // Required on a focusable separator; announces the stored width (`--task-w`), not the viewport-clamped one.
       aria-valuenow={announced ?? declared()}
       aria-valuemin={pane.min}
       aria-valuemax={pane.max}

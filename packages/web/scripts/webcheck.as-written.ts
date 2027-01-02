@@ -1,11 +1,7 @@
 import { createElement } from "react";
 import { drawnRuns } from "@reemoat/protocol";
-import type { MachineConnection } from "../src/machine.js";
 import { check, report } from "./webcheck.env.js";
 import { srcFile, stripComments } from "./webcheck.source.js";
-
-// What an agent wrote is drawn as it was written: hidden characters, links, tables and nesting (Q3.774, Q3.775), and the keys and
-// pastes a person writes with.
 
 const { otherSite } = await import("../src/ui/links.js");
 const { pasteIsText } = await import("../src/attach.js");
@@ -21,11 +17,6 @@ process.stdout.write("\nwhat a card being approved may not hide\n");
   check("a CRLF is a line's end, a CR alone hides the line before it", [said("one\r\ntwo\r"), said("rm -rf ~\recho hi")], ["one\r\ntwo\r", "rm -rf ~[U+000D]echo hi"]);
   check("and nothing at all is one empty run", drawnRuns(""), [{ text: "", hidden: false }]);
 
-  const card = stripComments(srcFile("ui/PermissionCard.tsx"));
-  check("no box on the card is a bare <pre>: each says there is more, and names what it hides", /<pre\b/.test(card), false);
-  for (const field of ["context.command", "context.body", "context.target", "context.rawInput"]) {
-    report(`${field} goes through that box`, card.includes(`<Verbatim text={${field}}`), "ui/PermissionCard.tsx");
-  }
   report("a diff's words are named the same way", (stripComments(srcFile("ui/DiffView.tsx")).match(/<Drawn\b/g) ?? []).length >= 4, "ui/DiffView.tsx");
 }
 
@@ -56,6 +47,14 @@ process.stdout.write("\nwhat a message's markdown keeps\n");
   report("a cell's <br> is a line break", /one<br\/?>\s*two/.test(html(broken)), html(broken));
   report("a link that misleads says so in the message", /github\.com<\/a><span[^>]*> \(evil\.example\)/.test(html(misleading)), html(misleading));
 
+  const lines = (text: string, breaks: boolean): number => (renderToStaticMarkup(createElement(Markdown, { text, breaks })).match(/<br/g) ?? []).length;
+  check("a team's words keep every line break, once, and code its own", ["a\nb", "a  \nb", "**a\nb**", "- a\n  b", "> a\n> b", "```\na\nb\n```", "a\n\nb"].map((text) => lines(text, true)), [1, 1, 1, 1, 1, 0, 0]);
+  check("a transcript's are the author's", lines("a\nb", false), 0);
+  const flat = ["comments/Thread.tsx", "task/Editable.tsx", "task/RunBlock.tsx", "chat/SaidWords.tsx", "chat/Conversation.tsx", "docs/Talk.tsx", "questions/QuestionCard.tsx", "automation/AutopilotPage.tsx", "squads/Sections.tsx"].filter((file) =>
+    [...srcFile(`team/${file}`).matchAll(/<Markdown\b[^>]*text=.*?\/>/g)].some(([tag]) => !/ breaks\b/.test(tag)),
+  );
+  check("wherever a person or an agent writes in a team", flat, []);
+
   const quoted = `${"> ".repeat(180)}the end`;
   const nested = html(quoted);
   check("nesting stops at the bound", (nested.match(/<blockquote/g) ?? []).length <= MAX_MARKDOWN_DEPTH, true);
@@ -77,10 +76,6 @@ process.stdout.write("\nan Enter that ends a word, and a paste that is words\n")
   check("so it sends nothing", [shouldSend({ ...enter, keyCode: 229 }), shouldSend({ ...enter, keyCode: 13 })], [false, true]);
   const field = (key: string, keyCode: number, isComposing: boolean): boolean => entered({ key, keyCode, nativeEvent: { isComposing } });
   check("and submits no field", [field("Enter", 13, false), field("Enter", 229, false), field("Enter", 13, true), field("a", 65, false)], [true, false, false, false]);
-  for (const file of ["ui/AgentBuilder.tsx", "ui/NewSession.tsx", "ui/SessionMenu.tsx", "ui/settings/AgentsPanel.tsx", "ui/board/TaskScreen.tsx"]) {
-    const source = stripComments(srcFile(file));
-    check(`${file} asks that of every Enter`, [/entered\(/.test(source), /event\.key === "Enter"/.test(source)], [true, false]);
-  }
 
   const picture = [{ type: "image/png" }];
   check("cells copied from a spreadsheet are their text, not the picture beside it", pasteIsText(picture, "1\t2", "<table><tr><td>1</td><td>2</td></tr></table>"), true);
@@ -89,32 +84,3 @@ process.stdout.write("\nan Enter that ends a word, and a paste that is words\n")
   check("a file copied in Finder is the file", [pasteIsText(picture, "photo.png", ""), pasteIsText([{ type: "application/pdf" }], "a", "<p>a</p>")], [false, false]);
 }
 
-process.stdout.write("\na command's output on a link that comes and goes\n");
-{
-  const { RunAttach } = await import("../src/runSocket.js");
-  const real = globalThis.setTimeout;
-  const waits: number[] = [];
-  const states: string[] = [];
-  let dials = 0;
-  // Every wait is taken at once, so a minute of retrying is a few ticks.
-  globalThis.setTimeout = ((run: () => void, ms?: number) => {
-    waits.push(ms ?? 0);
-    return real(run, 0);
-  }) as typeof setTimeout;
-  try {
-    const machine = {
-      ensureToken: async () => {
-        dials += 1;
-        throw new Error("offline");
-      },
-      resolveRoute: async () => null,
-    } as unknown as MachineConnection;
-    const attach = new RunAttach(machine, "r_1", 0, { hello: () => {}, output: () => {}, exit: () => {}, state: (state) => states.push(state) });
-    while (dials < 12) await new Promise((resolve) => real(resolve, 1));
-    attach.close();
-  } finally {
-    globalThis.setTimeout = real;
-  }
-  check("four misses say it cannot be reached", states.slice(0, 5), ["connecting", "connecting", "connecting", "connecting", "gone"]);
-  report("and it goes on asking, never more than eight seconds apart", dials >= 12 && Math.max(...waits) === 8_000, `${dials} dials, longest wait ${Math.max(...waits)} ms`);
-}

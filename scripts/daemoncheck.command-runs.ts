@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { WebSocket } from "ws";
 import { MAX_RUN_COMMAND_BYTES } from "@reemoat/protocol";
-import { MemoryEventStore, MACHINE_SETTING_KEYS, type MachineSettingKey, type SessionEvent } from "../src/events.js";
+import { MemoryEventStore, type MachineSettingKey, type SessionEvent } from "../src/events.js";
 import { SessionRegistry, type ManagedSession } from "../src/registry.js";
 import {
   CommandRuns,
@@ -23,7 +23,6 @@ import { rowFor, sandbox, storeOf, tokenFor, tokenWith, verifier } from "./daemo
 
 process.stdout.write("\ncommand runs: a shell block an agent wrote, run on a press (Q2.287, Q1.664)\n");
 
-// Over the session's own environment: a run gets agentEnv(), which strips every REEMOAT_* name.
 process.env["REEMOAT_RUNCHECK_SECRET"] = "leaked";
 
 const runRoot = join(sandbox, "runs");
@@ -76,7 +75,7 @@ async function call(
 
 const managed = (id: string): ManagedSession => registry.get(id)!;
 const append = (id: string, event: SessionEvent): number => managed(id).log.append(event).seq;
-const agentText = (text: string, messageId: string | null, thought = false): SessionEvent => ({
+const agentText = (text: string, messageId: string, thought = false): SessionEvent => ({
   type: "text",
   role: "agent",
   thought,
@@ -99,7 +98,6 @@ async function until(what: () => boolean, ms = 8_000): Promise<boolean> {
   return what();
 }
 
-/** One attach socket, every frame it was sent, and the raw output reassembled from `out`. */
 class Attached {
   readonly frames: Record<string, any>[] = [];
   readonly socket: WebSocket;
@@ -143,7 +141,6 @@ class Attached {
   }
 }
 
-/** A message the agent wrote, split into chunks the way a stream arrives; answers the first chunk's seq. */
 function message(id: string, chunks: string[], messageId: string): number {
   const first = append(id, agentText(chunks[0]!, messageId));
   for (const chunk of chunks.slice(1)) append(id, agentText(chunk, messageId));
@@ -155,18 +152,15 @@ async function start(id: string, command: string, fromSeq: number, extra: Record
   return call("POST", `/sessions/${id}/runs`, { command, fromSeq, ...extra });
 }
 
-// ── what is available, and who may ask ──
 check("a machine with a pty and the switch on can run", (await call("GET", "/runs/available")).body, {
   available: true,
   reason: null,
 });
-check("the switch is a machine setting", MACHINE_SETTING_KEYS.includes("runCommands"), true);
 {
   const settings = (await call("GET", "/settings")).body.settings;
   check("and is on by default, unlocked", [settings.runCommands, settings.runCommandsLocked], [true, false]);
 }
 
-// The message: a fence across three chunks, a thought, a log line and a status row between them, all one messageId.
 const echoCommand = 'pwd; echo "secret=${REEMOAT_RUNCHECK_SECRET:-none}"; read x; echo "got:$x"';
 const firstSeq = append("s_run", agentText("Run this:\n```bash\npwd; echo \"secret=${REEMOAT_RUNCHE", "m1"));
 append("s_run", agentText("thinking about it", "m1", true));
@@ -199,7 +193,6 @@ check("an unknown session is a 404", (await start("s_nope", echoCommand, firstSe
   );
 }
 
-// Each hidden-character reason on its own, refused before the message is read.
 for (const [command, reason] of [
   ["   \n\t", "empty"],
   ["a".repeat(MAX_RUN_COMMAND_BYTES + 1), "too_long"],
@@ -229,7 +222,6 @@ for (const [command, reason] of [
   check("and a seq that is not the message's first chunk", past.status, 409);
 }
 
-// A fence indented under a list item reaches the card without its indent, and is still the agent's text.
 {
   const listed = append("s_list", agentText("1. Then:\n\n   ```bash\n   echo one\n   echo two\n   ```\n", "m9"));
   append("s_list", { type: "turn_end", stopReason: "end_turn", usage: null } as SessionEvent);
@@ -238,7 +230,6 @@ for (const [command, reason] of [
   if (indented.status === 201) await call("DELETE", `/runs/${indented.body.run.runId}`);
 }
 
-// A block written behind a prompt runs without it, and only a prompt the message holds is taken off.
 {
   const prompted = append("s_prompt", agentText("```text\n! echo one\n! echo two\n```\n", "m10"));
   append("s_prompt", { type: "turn_end", stopReason: "end_turn", usage: null } as SessionEvent);
@@ -255,7 +246,6 @@ for (const [command, reason] of [
   );
 }
 
-// A subagent's step, or an update to a call already drawn, lands inside a message the transcript draws whole (Q3.762).
 {
   const split = append("s_run", agentText("```bash\necho sp", "m3"));
   append("s_run", { type: "tool_call", toolCallId: "sub1", title: "x", kind: "fetch", status: "pending", rawInput: null, locations: [], parentToolCallId: "agent1" } as unknown as SessionEvent);
@@ -265,7 +255,6 @@ for (const [command, reason] of [
   check("a command split by a subagent's step is joined whole", commandInMessage(managed("s_run").log, split, "echo split", false), "ok");
 }
 
-// Still streaming: the joined run reaching the newest event, while the turn is in flight.
 {
   const streamingSeq = append("s_run", agentText("```bash\necho still", "m2"));
   Object.defineProperty(managed("s_run"), "status", { get: () => "running", configurable: true });
@@ -288,7 +277,6 @@ for (const [command, reason] of [
   delete (managed("s_run") as unknown as Record<string, unknown>)["status"];
 }
 
-// ── a run: output, input, exit, the trail ──
 {
   const started = await start("s_run", echoCommand, firstSeq, { cols: 100, rows: 30 });
   check("a command from the message starts", started.status, 201);
@@ -308,7 +296,6 @@ for (const [command, reason] of [
   attached.send("not json");
   attached.socket.send(Buffer.from([1, 2, 3]), { binary: true });
   attached.send({ t: "in", data: "x".repeat(MAX_RUN_INPUT_BYTES + 1) });
-  // The relay's responder hands a client's message on as a binary frame (src/e2ee.ts).
   attached.socket.send(Buffer.from(JSON.stringify({ t: "in", data: "bob\r" })), { binary: true });
   check("input reaches the command, as the relay delivers it", await until(() => attached.text.includes("got:bob")), true);
   check("an unknown frame, a binary one and input over the bound are ignored, not answered", attached.text.includes("xxxx"), false);
@@ -349,7 +336,6 @@ for (const [command, reason] of [
   check("the session lists its runs", listing.body.runs.some((one: any) => one.runId === view.runId), true);
 }
 
-// The size: given at the start, changed over the socket, clamped.
 {
   const command = "stty size; read a; stty size; read b; stty size";
   const seq = message("s_run", ["```sh\n", `${command}\n` + "```"], "m3");
@@ -369,7 +355,6 @@ for (const [command, reason] of [
   attached.close();
 }
 
-// An exit code, and a signal.
 {
   const seq = message("s_run", ["```bash\nexit 3\n```\n", "and then\n```bash\nkill -TERM $$\n```"], "m4");
   const three = await start("s_run", "exit 3", seq);
@@ -381,7 +366,6 @@ for (const [command, reason] of [
   check("a shell ended by a signal names it, with no code", [exit?.code, exit?.signal], [null, "SIGTERM"]);
 }
 
-// Stop: the whole group, a backgrounded child included.
 {
   const command = 'sleep 100 & echo "child=$!"; wait';
   const seq = message("s_run", ["```bash\n" + command + "\n```"], "m5");
@@ -408,7 +392,6 @@ for (const [command, reason] of [
   attached.close();
 }
 
-// A tail over a long output, and an attach from an offset.
 {
   const command = "head -c 204800 /dev/zero | tr '\\0' a";
   const seq = message("s_run", ["```bash\n" + command + "\n```"], "m6");
@@ -452,7 +435,6 @@ for (const [command, reason] of [
   check("and a malformed byte cannot grow it past the bound", Buffer.byteLength(tailText(Buffer.from([0xff, 0xff, 0xff, 0x41]), 4), "utf8") <= 4, true);
 }
 
-// The frame bound is this socket's own; the session stream's is not widened for it.
 {
   const command = "sleep 30";
   const seq = message("s_r5", ["```bash\nsleep 30\n```"], "mb");
@@ -476,7 +458,6 @@ for (const [command, reason] of [
   await call("DELETE", `/runs/${started.body.run.runId}`);
 }
 
-// Limits: four live runs a session, sixteen a machine.
 {
   const seqs = new Map<string, number>();
   for (const id of ["s_r1", "s_r2", "s_r3", "s_r4", "s_r5"]) seqs.set(id, message(id, ["```bash\nsleep 30\n```"], `ml-${id}`));
@@ -500,7 +481,6 @@ for (const [command, reason] of [
   check("stopped, they free their slots", runs.liveCount, 0);
 }
 
-// Stopping the session stops its runs.
 {
   const seq = message("s_gone", ["```bash\nsleep 30\n```"], "mg");
   const started = await start("s_gone", "sleep 30", seq);
@@ -511,7 +491,6 @@ for (const [command, reason] of [
   check("and its agent is told nothing of them (Q2.289)", eventsOf("s_gone").filter((event) => event.type === "error").length, 0);
 }
 
-// A run that ends by itself, or by its own Stop, is reported to its session's agent (Q2.289); these sessions have none to tell.
 {
   const errorsOf = (id: string): string[] => eventsOf(id).flatMap((event) => (event.type === "error" ? [event.message] : []));
   const seq = message("s_r5", ["```bash\necho reported\n```"], "mr");
@@ -529,7 +508,6 @@ for (const [command, reason] of [
   );
 }
 
-// The switch, and the environment's lock over it.
 {
   const seq = message("s_run", ["```bash\nsleep 30\n```"], "ms");
   const live = await start("s_run", "sleep 30", seq);
@@ -561,7 +539,6 @@ for (const [command, reason] of [
   registry.setRunCommandsLocked(false);
 }
 
-// A platform with no prebuilt pty.
 {
   const ptyless = new CommandRuns({ loadPty: () => Promise.reject(new Error("no prebuild")) });
   const bare = createApp({ registry, verifier, instanceId: "i_ptyless", startedAt: Date.now(), machineSettings, runs: ptyless });
@@ -581,7 +558,6 @@ for (const [command, reason] of [
   check("and refuses a run with 503", [refused.status, refused.body.error.code], [503, "no_pty"]);
 }
 
-// A daemon going away kills every group and writes no exit row: the client reads a run with none as interrupted.
 {
   const seq = message("s_run", ["```bash\nsleep 30\n```"], "md");
   const started = await start("s_run", "sleep 30", seq);

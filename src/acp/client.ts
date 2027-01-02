@@ -5,7 +5,8 @@ import * as acp from "@agentclientprotocol/sdk";
 import type { AgentHandle, AgentProcess } from "../runtime/types.js";
 import type { AgentLaunchConfig } from "./agents.js";
 import type { AgentRouting } from "./systems.js";
-import { AIR_CLIENT_CAPABILITY, ASYNC_TASK_MARKER, ASYNC_TASK_UPDATES, agentAdvertisesAsyncTasks } from "./asynctasks.js";
+import { ASYNC_TASK_MARKER, ASYNC_TASK_UPDATES, agentAdvertisesAsyncTasks } from "./asynctasks.js";
+import { airCapability } from "./sessionfailure.js";
 import {
   CURSOR_ASK_QUESTION,
   CURSOR_CREATE_PLAN,
@@ -45,7 +46,6 @@ import {
 
 export interface SessionHandlers {
   onUpdate(notification: acp.SessionNotification): void;
-  /** A frame cursor sent on a subagent's own session id, delivered to the session that spawned it (acp/cursor.ts). */
   onDelegatedUpdate(notification: acp.SessionNotification, parentToolCallId: string): void;
   onPermission(
     request: acp.RequestPermissionRequest,
@@ -53,18 +53,14 @@ export interface SessionHandlers {
   ): Promise<acp.RequestPermissionResponse>;
   onReadTextFile(request: acp.ReadTextFileRequest): Promise<acp.ReadTextFileResponse>;
   onWriteTextFile(request: acp.WriteTextFileRequest): Promise<acp.WriteTextFileResponse>;
-  /** Form mode, session-scoped only (the router refuses the rest); the promise holds the agent's turn open until answered. */
   onElicitation(
     request: ElicitationRequest,
     signal: AbortSignal,
   ): Promise<acp.CreateElicitationResponse>;
-  /** grok's own three requests (acp/xai.ts), held open like the two above until somebody answers. */
   onXaiQuestion(request: XaiQuestionRequest, signal: AbortSignal): Promise<XaiQuestionResponse>;
   onXaiPlan(request: XaiPlanRequest, signal: AbortSignal): Promise<XaiPlanResponse>;
   onXaiMcpElicit(request: XaiMcpElicitRequest, signal: AbortSignal): Promise<XaiMcpElicitResponse>;
-  /** grok settled one of them itself: how its own timeout withdraws a question it never tells the client about. */
   onXaiInteractionResolved(toolCallId: string): void;
-  /** cursor's own requests (acp/cursor.ts); the last two are answered at once, since cursor reads nothing back. */
   onCursorQuestion(request: CursorQuestionRequest, signal: AbortSignal): Promise<CursorQuestionResponse>;
   onCursorPlan(request: CursorPlanRequest, signal: AbortSignal): Promise<CursorPlanResponse>;
   onCursorTodos(request: CursorTodosRequest): void;
@@ -76,33 +72,25 @@ export type ElicitationRequest = acp.ElicitationFormMode &
 
 export type LogListener = (line: string) => void;
 
-/** A tap on every raw session/update. Nothing in the daemon subscribes; scripts/harness.ts does, behind --raw. */
 export type NotificationListener = (notification: acp.SessionNotification) => void;
 
 export interface LaunchOptions {
-  /** Required with no default, so deleting it at a call site is a type error. See SessionRuntime.clientFileIo. */
   fileIo: boolean;
-  /** Required: declaring it hands claude its AskUserQuestion tool, and a question has no default answer. */
   elicitation: boolean;
-  /** Decided by SessionRuntime.authMethod, the only place that sees whether the spawn environment holds a key to spend. */
   authMethod: string | null;
 }
 
 const HANDSHAKE_TIMEOUT_MS = 30_000;
 
-/** Bounded like every other launch-path await: a hang here parks Session.start and can hold an ask slot for ever. */
 const LIST_PROVIDERS_TIMEOUT_MS = 15_000;
 
-/** Bounded because an authenticate method can block on a human in a browser. */
 const AUTHENTICATE_TIMEOUT_MS = 15_000;
 const EXIT_GRACE_MS = 3_000;
 const STDERR_RING_SIZE = 20;
 
-/** Subagent session ids remembered per agent process; the oldest goes first, and a frame on a forgotten one is dropped as any unknown id is. */
 const MAX_DELEGATED_SESSIONS = 256;
 
 interface Delegation {
-  /** The registered session the frame is delivered to, however deep the nesting. */
   root: string;
   parentToolCallId: string;
 }
@@ -155,8 +143,6 @@ export class AcpClient {
       for (const listener of router.logListeners) listener(line);
     });
 
-    // Taps first, guarded and evicting; the session handler call is unguarded on purpose.
-    // The SDK road swallows a throw and loses the update; the split road contains it in handOff, which closes the connection.
     const deliver = (notification: acp.SessionNotification): void => {
       for (const listener of router.notificationListeners) {
         try {
@@ -169,7 +155,6 @@ export class AcpClient {
       if (typeof kind === "string" && CURSOR_SUBAGENT_UPDATES.includes(kind)) {
         const spawn = readSubagentSpawn(notification.update);
         if (spawn === null) return;
-        // A child spawned by a child resolves to the session the first spawn came from.
         const root = router.delegations.get(notification.sessionId)?.root ?? notification.sessionId;
         router.delegations.delete(spawn.childSessionId);
         router.delegations.set(spawn.childSessionId, { root, parentToolCallId: spawn.parentToolCallId });
@@ -197,7 +182,6 @@ export class AcpClient {
       Readable.toWeb(splitAsyncTaskUpdates(child.stdout, deliver)) as ReadableStream<Uint8Array>,
     );
 
-    // A subagent's session id reaches the session that spawned it: cursor asks for its web fetches there (Q6.117).
     const route = <T>(sessionId: string, pick: (handlers: SessionHandlers) => T): T => {
       const home = router.delegations.get(sessionId)?.root;
       const handlers = router.sessions.get(sessionId) ?? (home === undefined ? undefined : router.sessions.get(home));
@@ -226,7 +210,6 @@ export class AcpClient {
       return pick(only);
     };
 
-    // Answered in cursor's own word whatever goes wrong: any error here is read as acceptance (Q6.117).
     const answerCursorPlan = async (params: unknown, signal: AbortSignal): Promise<CursorPlanResponse> => {
       let request: CursorPlanRequest;
       try {
@@ -234,7 +217,6 @@ export class AcpClient {
       } catch {
         return { outcome: { outcome: "rejected" } };
       }
-      // Nobody here to ask, as while a load replays: nothing was refused.
       const only = soleHandlers();
       if (only === null) return { outcome: { outcome: "cancelled" } };
       try {
@@ -247,8 +229,6 @@ export class AcpClient {
     const connection = acp
       .client({ name: "reemoat" })
       .onNotification(acp.methods.client.session.update, (ctx) => deliver(ctx.params))
-      // Ahead of every request on purpose: each handler costs a message one await, so a later one would let the
-      // question grok asks next overtake the resolution that closed grok's own step before it (Q6.113).
       .onNotification(XAI_SESSION_NOTIFICATION, readInteractionResolved, (ctx) => {
         if (ctx.params === null) return;
         router.sessions.get(ctx.params.sessionId)?.onXaiInteractionResolved(ctx.params.toolCallId);
@@ -256,7 +236,6 @@ export class AcpClient {
       .onRequest(acp.methods.client.session.requestPermission, (ctx) =>
         route(ctx.params.sessionId, (h) => h.onPermission(ctx.params, ctx.signal)),
       )
-      // Gated, not merely undeclared: the capability is a statement to an untrusted agent, and these run in the daemon's process.
       .onRequest(acp.methods.client.fs.readTextFile, (ctx) => {
         if (!fileIo) throw acp.RequestError.methodNotFound(acp.methods.client.fs.readTextFile);
         return route(ctx.params.sessionId, (h) => h.onReadTextFile(ctx.params));
@@ -265,7 +244,6 @@ export class AcpClient {
         if (!fileIo) throw acp.RequestError.methodNotFound(acp.methods.client.fs.writeTextFile);
         return route(ctx.params.sessionId, (h) => h.onWriteTextFile(ctx.params));
       })
-      // Only a session-scoped form is answerable; anything else is an invalidParams error, never a decline, since nobody declined.
       .onRequest(acp.methods.client.elicitation.create, (ctx) => {
         if (!elicitation) {
           throw acp.RequestError.methodNotFound(acp.methods.client.elicitation.create);
@@ -286,7 +264,6 @@ export class AcpClient {
         const scoped: ElicitationRequest = params;
         return route(scoped.sessionId, (h) => h.onElicitation(scoped, ctx.signal));
       })
-      // grok's own requests; any other `_` method still answers -32601, as these did (Q2.235).
       .onRequest(XAI_ASK_USER_QUESTION, parseQuestionRequest, (ctx) => {
         if (!elicitation) throw acp.RequestError.methodNotFound(XAI_ASK_USER_QUESTION);
         return route(ctx.params.sessionId, (h) => h.onXaiQuestion(ctx.params, ctx.signal));
@@ -298,8 +275,6 @@ export class AcpClient {
         if (!elicitation) throw acp.RequestError.methodNotFound(XAI_MCP_ELICIT);
         return route(ctx.params.sessionId, (h) => h.onXaiMcpElicit(ctx.params, ctx.signal));
       })
-      // cursor's carry no sessionId; one process serves one session, so the only one registered is the one asked.
-      // With questions off cursor asks through the permission channel instead, which it does by itself on this refusal.
       .onRequest(CURSOR_ASK_QUESTION, parseCursorQuestionRequest, (ctx) => {
         if (!elicitation) throw acp.RequestError.methodNotFound(CURSOR_ASK_QUESTION);
         return sole(CURSOR_ASK_QUESTION, (h) => h.onCursorQuestion(ctx.params, ctx.signal));
@@ -313,7 +288,6 @@ export class AcpClient {
         sole(CURSOR_GENERATE_IMAGE, (h) => h.onCursorImage(ctx.params));
         return {};
       })
-      // Answered and not read: its subagentType is a serialised proto nothing could draw, and the card already says the rest.
       .onRequest(CURSOR_TASK, (params: unknown) => params, () => ({}))
       .connect(stream);
 
@@ -349,16 +323,12 @@ export class AcpClient {
       const initializeResult = await Promise.race([
         connection.agent.request(acp.methods.agent.initialize, {
           protocolVersion: acp.PROTOCOL_VERSION,
-          // The runtime's call: these reverse RPCs run in this process, outside whatever confines the agent.
           clientCapabilities: {
             fs: { readTextFile: fileIo, writeTextFile: fileIo },
             terminal: false,
-            // Grants the agent nothing; without it an on/off option degrades to a two-entry select.
             session: { configOptions: { boolean: {} } },
-            // Absence is the only way to decline: there is no form false.
             ...(elicitation ? { elicitation: { form: {} } } : {}),
-            // See acp/asynctasks.ts. Declaring it also adds the backgrounded marker that readBackgroundedMarker reads.
-            _meta: { ...AIR_CLIENT_CAPABILITY, ...clientMetaFor(config.id) },
+            _meta: { ...airCapability(config.id), ...clientMetaFor(config.id) },
           },
           clientInfo: { name: "reemoat", version: "0.0.0" },
         }),
@@ -373,8 +343,6 @@ export class AcpClient {
         );
       }
 
-      // One door for all three launch sites, sent only when the runtime found a key to spend (Q2.215, Q6.110).
-      // A failure goes to the stderr ring rather than throwing: session/new refuses by itself next.
       const authMethod = options.authMethod;
       if (authMethod !== null) {
         let authTimer: NodeJS.Timeout | undefined;
@@ -409,14 +377,11 @@ export class AcpClient {
 
       return new AcpClient(config, child, connection, router, initializeResult);
     } catch (error) {
-      // SIGTERM first, so the adapter's own child is not orphaned.
       await child.kill("SIGTERM");
       if (!(await child.waitForExit(EXIT_GRACE_MS))) await child.kill("SIGKILL");
       try {
         connection.close();
-      } catch {
-        // already closed
-      }
+      } catch {}
       throw withStderr(error, config, router.recentStderr);
     } finally {
       clearTimeout(timer);
@@ -425,7 +390,6 @@ export class AcpClient {
     }
   }
 
-  /** Read from providers/list, since the provider id has already moved between releases. null on every failure, never a throw. */
   async routing(): Promise<AgentRouting | null> {
     if (this.initializeResult.agentCapabilities?.providers == null) return null;
     let answer: acp.ListProvidersResponse;
@@ -451,14 +415,12 @@ export class AcpClient {
     } finally {
       clearTimeout(timer);
     }
-    // Read defensively: the SDK validates no response for providers/list.
     const providers: unknown = (answer as { providers?: unknown } | null | undefined)?.providers;
     if (!Array.isArray(providers)) return null;
     const first: unknown = providers[0];
     if (typeof first !== "object" || first === null) return null;
     const { providerId, supported } = first as { providerId?: unknown; supported?: unknown };
     if (typeof providerId !== "string" || providerId.length === 0) return null;
-    // A type predicate: Array.isArray yields any[], which a bare every would not narrow.
     if (!Array.isArray(supported)) return null;
     if (!supported.every((one): one is string => typeof one === "string")) return null;
     return { providerId, supported };
@@ -475,6 +437,7 @@ export class AcpClient {
 
   onLog(listener: LogListener): () => void {
     this.router.logListeners.add(listener);
+    if (this.config.notice !== undefined) listener(this.config.notice);
     return () => this.router.logListeners.delete(listener);
   }
 
@@ -495,22 +458,18 @@ export class AcpClient {
     return this.initializeResult.agentCapabilities?.sessionCapabilities?.close != null;
   }
 
-  /** Preferred over load wherever both exist: resume replays nothing. */
   supportsSessionResume(): boolean {
     return this.initializeResult.agentCapabilities?.sessionCapabilities?.resume != null;
   }
 
-  /** A declared boolean. The replay it sends precedes its answer and so reaches no registered session (Q2.248). */
   supportsSessionLoad(): boolean {
     return this.initializeResult.agentCapabilities?.loadSession === true;
   }
 
-  /** A declared boolean, so === true. embeddedContext is deliberately not exposed: nothing has measured resource blocks. */
   acceptsImages(): boolean {
     return this.initializeResult.agentCapabilities?.promptCapabilities?.image === true;
   }
 
-  /** An extension read off the top-level _meta, not agentCapabilities._meta, and compared === true. */
   supportsSteering(): boolean {
     const meta = this.initializeResult._meta;
     if (meta === null || typeof meta !== "object") return false;
@@ -519,7 +478,6 @@ export class AcpClient {
     return (steering as Record<string, unknown>)["supported"] === true;
   }
 
-  /** Read from the initialize answer: an agent that never reports background work must not look idle. */
   supportsAsyncTasks(): boolean {
     return agentAdvertisesAsyncTasks(this.initializeResult._meta);
   }
@@ -540,9 +498,7 @@ export class AcpClient {
     }
     try {
       this.connection.close();
-    } catch {
-      // already closed by the transport ending
-    }
+    } catch {}
   }
 }
 
@@ -551,7 +507,6 @@ function deferred<T>(): { promise: Promise<T>; reject: (error: Error) => void } 
   const promise = new Promise<T>((_, rej) => {
     reject = rej;
   });
-  // Mark as handled so a rejection that loses the race is not "unhandled".
   promise.catch(() => {});
   return { promise, reject };
 }
@@ -567,30 +522,22 @@ function withStderr(error: unknown, config: AgentLaunchConfig, lines: string[]):
 
 const MAX_STDERR_LINE_CHARS = 64 * 1024;
 
-/** The only bound between the child's pipe and a parsed message; large because a frame may carry a whole file or image. */
 const MAX_STDOUT_FRAME_CHARS = 16 * 1024 * 1024;
 
-/**
- * Diverts the draft async-task and cursor subagent updates the SDK rejects: zSessionUpdate is a closed union parsed by ClientApp's SessionUpdateRouter,
- * which no option or registerAppNotification parser bypasses. Everything else is forwarded byte for byte.
- */
 export function splitAsyncTaskUpdates(
   stdout: NodeReadable,
   deliver: (notification: acp.SessionNotification) => void,
 ): NodeReadable {
   const decoder = new StringDecoder("utf8");
   let carry = "";
-  /** Set once the split gives up: at the ceiling, or when a session handler threw. */
   let over = false;
   const onward = new PassThrough();
-  /** Order matters: over first, carry released, source paused, then onward destroyed. */
   const giveUp = (error: Error): void => {
     over = true;
     carry = "";
     stdout.pause();
     onward.destroy(error);
   };
-  /** Contains a throwing session handler, which in a data listener would silence the stream for good; closes the connection instead. */
   const handOff = (notification: acp.SessionNotification): void => {
     try {
       deliver(notification);
@@ -600,7 +547,6 @@ export function splitAsyncTaskUpdates(
   };
   stdout.on("data", (chunk: Buffer) => {
     if (over) return;
-    // Scan only the new piece, never the accumulation, which would be quadratic in the frame length.
     const piece = decoder.write(chunk);
     let room = true;
     let from = 0;
@@ -613,7 +559,6 @@ export function splitAsyncTaskUpdates(
     }
     carry += piece.slice(from);
     if (carry.length > MAX_STDOUT_FRAME_CHARS) {
-      // Destroy rather than drop: a dropped frame may be a request, leaving the turn hung with nothing saying why.
       giveUp(
         new Error(
           `agent wrote over ${MAX_STDOUT_FRAME_CHARS} UTF-16 code units with no newline; ` +
@@ -622,14 +567,12 @@ export function splitAsyncTaskUpdates(
       );
       return;
     }
-    // Backpressure only for ended frames; one still arriving is bounded by the ceiling, since pausing mid-frame would deadlock.
     if (!room) {
       stdout.pause();
       onward.once("drain", () => stdout.resume());
     }
   });
   stdout.on("end", () => {
-    // Never flush after over: the remaining carry is the refused fragment.
     if (over) return;
     const rest = carry + decoder.end();
     if (rest.length > 0 && !diverted(rest, handOff)) onward.write(rest);
@@ -650,7 +593,6 @@ function diverted(line: string, deliver: (notification: acp.SessionNotification)
   if (typeof message !== "object" || message === null) return false;
   const envelope = message as { id?: unknown; method?: unknown; params?: unknown };
   if (envelope.method !== acp.methods.client.session.update) return false;
-  // A frame carrying an id is a request, forwarded so the SDK can answer it.
   if (envelope.id !== undefined) return false;
   const params = envelope.params as { sessionId?: unknown; update?: { sessionUpdate?: unknown } };
   if (typeof params?.sessionId !== "string") return false;

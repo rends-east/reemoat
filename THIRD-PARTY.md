@@ -1,6 +1,6 @@
 # Third-party components
 
-This project is AGPL-3.0-only. **The dependency worth knowing about before a legal
+This project is Apache-2.0, `legacy/` aside, which is AGPL-3.0-only and ships nowhere. **The dependency worth knowing about before a legal
 review is the one that is not open source at all**, and that is what this file is
 for.
 
@@ -61,8 +61,7 @@ project neither grants nor restricts.
 
 Permissively licensed, and the manifests are the record: MIT, Apache-2.0,
 BSD-3-Clause and ISC across the runtime and build dependencies. Nothing else in
-the tree carries a license that restricts redistribution, and the AGPL obligations
-this project takes on are its own rather than inherited.
+the tree carries a license that restricts redistribution.
 
 ## Text adapted from elsewhere
 
@@ -105,18 +104,14 @@ the current tree would rightly stop.
 
 **Primitives still come from libraries, and no algorithm is implemented here.**
 `node:crypto` does Ed25519 token signing and scrypt password hashing; `node:tls`
-carries the SMTP client. The end-to-end encryption between the app and a daemon
-adds four audited, zero-dependency packages, all MIT:
+carries the SMTP client. One audited, zero-dependency package, MIT, does one hash:
 
 | Package | Version | Provides |
 |---|---|---|
-| [`@noble/curves`](https://github.com/paulmillr/noble-curves) | 2.4.0 | X25519 |
-| [`@noble/ciphers`](https://github.com/paulmillr/noble-ciphers) | 2.4.0 | ChaCha20-Poly1305 |
-| [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) | 2.4.0 | BLAKE2s, HMAC |
-| [`x25519-dalek`](https://github.com/dalek-cryptography/curve25519-dalek) | 3.0.0 | X25519 in the native shell, so a device's private key never crosses into the webview |
+| [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) | 2.4.0 | SHA-256 |
 
-That is a real change in posture for a project whose control plane runs on three
-dependencies in total, and it is recorded here rather than left in a manifest.
+What the encrypted channel through the relay used (`@noble/curves`, `@noble/ciphers`, `x25519-dalek`) went to
+`legacy/` with it and is not installed.
 
 **What *is* assembled here is a published protocol, not a primitive.**
 `packages/protocol/src/noise.ts` implements the handshake described by the Noise

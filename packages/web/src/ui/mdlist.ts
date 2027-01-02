@@ -1,6 +1,5 @@
 export const PAREN_LIST = "md-paren";
 
-// Hand-written: `@types/mdast` and `unist-util-visit` are not resolvable from this package.
 interface ListNode {
   type?: string;
   ordered?: boolean;
@@ -10,7 +9,6 @@ interface ListNode {
   children?: unknown[];
 }
 
-/** Marks `1)` lists; mdast drops the delimiter, so it is read from the source at the node's offset. */
 export function remarkListDelimiter() {
   return (tree: unknown, file: unknown): undefined => {
     const held = (file as { value?: unknown } | null)?.value;
@@ -32,7 +30,6 @@ export function remarkListDelimiter() {
   };
 }
 
-/** Spreads an item mixing a sentence and a block, so the sentence gets a real box for WebKit selection; costs no pixels. */
 export function remarkListItemBlocks(): (tree: unknown) => undefined {
   const visit = (value: unknown): void => {
     if (typeof value !== "object" || value === null) return;

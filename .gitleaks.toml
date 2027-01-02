@@ -1,6 +1,3 @@
-# The exact secrets a scan may stay quiet about, by content; adding one means pasting the literal that fires (Q4.135).
-# Never `paths`, which drops the whole file before any regex runs, and never a fingerprint, which names a commit.
-
 title = "reemoat"
 
 [extend]
@@ -94,3 +91,14 @@ the three forms it accepts, and this is the third. A did:key is a public key by
 construction, and this one is nobody's.
 """
 regexes = ['''z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK''']
+
+[[allowlists]]
+description = "Made-up credentials in the team package's check drivers, each asserted to be redacted or refused."
+regexes = [
+  '''ghp_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6''',
+  '''ghp_GITSECRET0a1b2c3d4e5f6a1b2c3d4e5f6a''',
+  '''TEASECRET9o8i7u6y''',
+  '''AKIAABCDEFGHIJKLMNOP''',
+  '''abcdefgh12345678''',
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
+]

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** Copied from `reemoat_landing/logo/` (the CSP refuses `data:`); the asymmetric bars are in the original. */
 const BAR_WIDTH = 50;
 const BAR_RADIUS = 16.43;
 const VIEW_WIDTH = 170;
@@ -12,7 +11,6 @@ const BARS = [
   { x: 120, y: 36, height: 120 },
 ] as const;
 
-/** Written out: Tailwind emits only class names it finds literally in the source. */
 const DELAY = ["", "[animation-delay:140ms]", "[animation-delay:280ms]"] as const;
 
 export function Mark({ size = 20, className = "" }: { size?: number; className?: string }): ReactNode {
@@ -32,7 +30,6 @@ export function Mark({ size = 20, className = "" }: { size?: number; className?:
   );
 }
 
-/** `still` draws the mark at rest where what it is about has stopped or can no longer be vouched for. */
 export function WorkingMark({ still = false, size = 11 }: { still?: boolean; size?: number } = {}): ReactNode {
   return (
     <svg

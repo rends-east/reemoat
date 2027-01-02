@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { AgentUnavailableError, type AgentId, type AgentLaunchConfig } from "../src/acp/agents.js";
@@ -52,22 +53,17 @@ process.stdout.write("\nwhich sessions the daemon brings back\n");
   const boot = (reason: ExitReason): boolean => autoResumable(exitOf(reason), "a_1", "boot");
   const typed = (reason: ExitReason): boolean => autoResumable(exitOf(reason), "a_1", "prompt");
 
-  // No exhaustiveness check needed: `autoResumable`'s switch has no default, so a new `ExitReason` is a compile error.
   check("a graceful restart comes back at boot", boot("daemon_shutdown"), true);
   check("and so does a crash", boot("daemon_restarted"), true);
   check("a session somebody stopped never comes back on its own", boot("stopped"), false);
   check("but typing into it starts it again", typed("stopped"), true);
   check("nor does one that never started", [boot("start_failed"), boot("start_timeout")], [false, false]);
-  // `agent_kill_failed` stays out: a legacy row may be a user's Stop, and the old agent may still hold the conversation file.
   check("nor an ambiguous legacy kill", [boot("agent_kill_failed"), typed("agent_kill_failed")], [false, false]);
-  // Asymmetric on purpose: the boot pass has no recency fence, so an agent that quit on its own waits for a prompt.
   check("an agent that quit on its own waits to be asked", [boot("agent_exited"), typed("agent_exited")], [false, true]);
   check("a signed-out conversation waits to be asked too", [boot("agent_signed_out"), typed("agent_signed_out")], [false, true]);
-  // Parked: `false` at boot is the load-bearing half, or a boot pass hands back all the memory parking released at once.
   check("a released agent is not brought back by a boot pass", boot("parked"), false);
   check("and comes back when somebody types", typed("parked"), true);
 
-  // `revivableByPrompt` must equal this table over the whole `EXIT_REASON_MEMBERS` union, never keep a reason set of its own.
   check(
     "and every reason a prompt revives is exactly the set that keeps its controls",
     (Object.keys(EXIT_REASON_MEMBERS) as ExitReason[]).filter((reason) => revivableByPrompt(reason, "a_1")).sort(),
@@ -106,11 +102,9 @@ process.stdout.write("\nwhich sessions the daemon brings back\n");
   check("a stop reads as exited", statusOf("stopped"), "exited");
   check("an agent quitting reads as exited", statusOf("agent_exited"), "exited");
   check("a failed start reads as failed", [statusOf("start_failed"), statusOf("start_timeout")], ["failed", "failed"]);
-  // `parked` needs its own arm in `ManagedSession.status`: that switch defaults to `exited`, so the compiler cannot catch a miss.
   check("a released agent reads as parked", statusOf("parked"), "parked");
   check("and not as exited, which is what nobody deciding looks like", statusOf("parked") === statusOf("stopped"), false);
 
-  // Full jitter over `[0, capped)`, not the relay's ±20% band: sessions retried together must desynchronise.
   check("no jitter means no wait at all", [1, 2, 5].map((n) => resumeBackoffMs(n, () => 0)), [0, 0, 0]);
   check(
     "and the ceiling grows then clamps",
@@ -127,7 +121,6 @@ process.stdout.write("\nwhich nickname a restored session answers to\n");
     list: () => [...saved.values()],
     remove: (id) => void saved.delete(id),
   };
-  // Listed newest first, so only a walk in age order hands the older of the two the name they share.
   const rows: PersistedSession[] = [
     { ...rowFor("s_nick_newer", join(users, "u_alice", "nick-newer"), { nickname: "mira" }), createdAt: now + 2 },
     { ...rowFor("s_nick_older", join(users, "u_alice", "nick-older"), { nickname: "mira" }), createdAt: now + 1 },
@@ -167,47 +160,34 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
   interface Rig {
     runtime: LocalRuntime;
-    // The silence sweep ends a turn locally and leaves the request outstanding, so an agent can still reply to it.
     answerStalled: () => boolean;
     stalledCount: () => number;
-    // Every method sent, notifications included: the only observable for what was not sent.
     inbound: () => readonly string[];
     launches: () => number;
     resumes: () => { sessionId: string; cwd: string; mcpServers: unknown }[];
     fileIoAtResume: () => boolean[];
     peak: () => number;
-    // Counted via `endStdin`, the first rung of `AcpClient.doClose`; an agent never disposed is an orphan.
     disposed: () => number;
     configSets: () => { id: string; value: unknown }[];
     caps: () => Record<string, unknown>;
     notify: (sessionId: string, update: Record<string, unknown>) => void;
     stops: () => { sessionId: string; asyncTaskId: string }[];
     effortAsks: () => number;
-    // Holds every later `_reemoat/effort` answer this long, so what is drawn before it lands can be read.
     holdEffort: (ms: number) => void;
   }
 
-  // Fresh pipes per launch: an ended `PassThrough` is spent.
   const rigWith = (options: {
     resume: boolean;
     failResume?: boolean;
-    /** Answer `session/resume` with JSON-RPC -32002, as claude does for a lost conversation. */
     forgotten?: boolean;
-    // Refuse `session/resume` with -32603 only while file IO is declared, as kimi 0.29.2 does for a plan-mode session.
     hatesFileIo?: boolean;
     stallMs?: number;
     stallPrompt?: boolean;
-    // Publishes one `select` option and accepts `session/set_config_option` on it.
     config?: boolean;
-    // Adds an effort select beside it that follows the model, as cursor's does: a model set answers it at its default.
     effort?: boolean;
-    // `true` and `false` are ordinary answers (false: already finished); "error" is the third. Default `true`.
     stopAnswer?: boolean | "error";
-    // The AIR `_meta` on `initialize`: `true` is claude-agent-acp's shape, absent/false is none, "old" a lower version, "unnamed" lacks `asyncTasks`.
     advertisesTasks?: boolean | "old" | "unnamed";
-    // Fires inside `restoreConfig`'s replay, after `session` is assigned: the one window where a tap could be silently overwritten.
     onConfigSet?: () => void;
-    // claude's effort as claude-agent-acp publishes it, `default` selected; "answers" is the patched `_reemoat/effort` (Q6.121).
     effortDefault?: "answers" | "refuses";
   }): Rig => {
     let launched = 0;
@@ -223,9 +203,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const stalled: (() => void)[] = [];
     const inbound: string[] = [];
     let caps: Record<string, unknown> = {};
-    // Keyed by session, not launch: each agent has its own pipes, so one captured `send` addresses whichever started last.
     const pushes = new Map<string, (message: unknown) => void>();
-    // ACP's wire shape (`type`/`currentValue`/`options`), not this daemon's `kind`/`value`/`choices`: `toConfigOptions` reads the wire shape.
     const modelOption = {
       id: "model",
       name: "Model",
@@ -297,7 +275,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
             if (line.trim().length === 0) continue;
             const message = JSON.parse(line) as Record<string, any>;
             const id = message["id"];
-            // Recorded before dispatch: a notification such as `session/cancel` leaves no other trace.
             inbound.push(String(message["method"] ?? ""));
             switch (message["method"]) {
               case acp.methods.agent.initialize:
@@ -309,7 +286,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
                   id,
                   result: {
                     protocolVersion: acp.PROTOCOL_VERSION,
-                    // A marker object, as real adapters send it: `supportsSessionResume` reads `!= null`.
                     agentCapabilities: options.resume ? { sessionCapabilities: { resume: {} } } : {},
                     authMethods: [],
                     ...(options.advertisesTasks === undefined || options.advertisesTasks === false
@@ -365,13 +341,11 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
                 });
                 live += 1;
                 peak = Math.max(peak, live);
-                // A gap per resume, or each completes before the next begins and the concurrency bound is unfalsifiable.
                 setTimeout(() => {
                   live -= 1;
                   if (options.hatesFileIo === true && declaredFileIo) {
                     send({ jsonrpc: "2.0", id, error: { code: -32603, message: "Internal error" } });
                   } else if (options.forgotten === true) {
-                    // Byte-for-byte what `RequestError.resourceNotFound` produces.
                     send({
                       jsonrpc: "2.0",
                       id,
@@ -390,7 +364,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
                 break;
               }
               case acp.methods.agent.session.prompt: {
-                // A word before the end: kimi finishing a turn without one is a failure (Q6.133).
                 const answer = (): void => {
                   const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } };
                   send({ jsonrpc: "2.0", method: acp.methods.client.session.update, params: { sessionId: String(message["params"]["sessionId"]), update } });
@@ -400,7 +373,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
                 else answer();
                 break;
               }
-              // The CLI's own resolution as the patch reports it: per model, and the pin itself once one is set.
               case "_reemoat/effort":
                 effortAsks += 1;
                 if (options.effortDefault === "answers") {
@@ -410,7 +382,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
                   send({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
                 }
                 break;
-              // Written out, not left to `default`: its `{}` reads as `stopped: false`.
               case "_session/async_task/stop": {
                 const params = message["params"] as Record<string, any>;
                 stops.push({
@@ -486,13 +457,11 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     return {
       ...row,
       agentSessionId,
-      // One turn: a conversation with no turns has no transcript on disk and is opened fresh rather than resumed.
       turnCounter: 1,
       exit: { reason, at: now, detail: null, agentHandle: null, agentConfirmedDead: true },
     };
   };
 
-  // No wall clock: `random` pins the jitter and `delay` makes the backoff free.
   const options = { random: () => 0, delay: async (): Promise<void> => {} };
 
   {
@@ -514,7 +483,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and one with nothing to reattach to is not even considered", own.get("s_noid")?.status, "interrupted");
     check("the report counts what it did", [report.considered, report.resumed], [1, 0 + 1]);
 
-    // The load-bearing check: `session/new` would also leave it idle, with an empty conversation.
     check("the agent was actually asked to resume", rig.resumes().length, 1);
     check(
       "with the id and cwd it was supposed to get",
@@ -531,7 +499,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // A missing CLI spends no attempt and is not given up on: it waits as `agent_missing` for a pass after the install (Q4.114).
   {
     const rig = rigWith({ resume: true });
     const store = storeOf([interruptedRow("s_nocli", "daemon_restarted", "a_nocli")]);
@@ -539,7 +506,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     own.restore({ reapOrphans: false });
     const describe = rig.runtime.describe.bind(rig.runtime);
     let installed = false;
-    // `describe` is what `resolveAgent` reaches through, so this throws the real refusal before any spawn.
     rig.runtime.describe = (agent: AgentId): AgentLaunchConfig => {
       if (!installed) {
         throw new AgentUnavailableError("opencode not found on this daemon's PATH. deploy/agents.sh installs it (or `curl -fsSL https://opencode.ai/install | bash`).", {
@@ -566,7 +532,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // Only an `installable` absence is deferred; a plain `AgentUnavailableError` spends attempts and settles to `attempts_exhausted`.
   {
     const rig = rigWith({ resume: true });
     const store = storeOf([interruptedRow("s_noadapter", "daemon_restarted", "a_noadapter")]);
@@ -616,16 +581,13 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
         (error: unknown) => (error instanceof SessionLimitError ? error.reason : (error as Error).name),
       );
 
-    // The ordering is the assertion: the ceiling must refuse before `resolveCwd` touches the filesystem.
     const gone = join(users, "u_alice", "no_such_dir_at_all");
-    // `ceilingFloorMs: 0` is what lets these cases reach the eviction; the real floor is asserted below (Q2.228, Q7.113).
     own.setSessionLimits({ live: 1, ceilingFloorMs: 0 });
 
     check("at the ceiling, a create takes a quiet session's slot", await refusal(gone), "PathError");
     check("and takes it losslessly, without ending anything", [own.get("s_live")?.status, own.get("s_live")?.exit?.reason], ["parked", "parked"]);
     check("so the machine is still inside its ceiling", own.liveSessionCount, 0);
 
-    // `releaseOneSlot` must respect `CEILING_PARK_FLOOR_MS`: a just-idle agent may be running unreported background work (Q2.228, Q7.113).
     await own.get("s_live")?.resume();
     check("a quiet agent is back for the floor case", own.get("s_live")?.status, "idle");
     own.setSessionLimits({ live: 1, ceilingFloorMs: 2 * 60_000 });
@@ -651,11 +613,9 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and the working session was not touched", busy.get("s_busy_cap")?.status, "running");
     await busy.shutdown();
 
-    // The control: with room the same request reaches PathError, so the refusal above was for the reason it claims.
     own.setSessionLimits({ live: 8, ceilingFloorMs: 0 });
     check("and with room it reaches the path check as before", await refusal(gone), "PathError");
 
-    // Idle release switched off must still let a create through when there is room.
     own.setSessionLimits({ live: 8, idleParkMs: 0, ceilingFloorMs: 0 });
     check("a machine that never releases still starts sessions", await refusal(gone), "PathError");
     check("and says so about itself", own.idleParkEnabled, false);
@@ -668,7 +628,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and the quiet session it would have taken is untouched", own.get("s_live")?.status, "idle");
     own.setSessionLimits({ live: 8, idleParkMs: 45 * 60_000, ceilingFloorMs: 0 });
 
-    // Stopping makes a session non-live, so a create-and-stop loop walks past the ceiling; a refused create still spends a slot.
     own.setSessionLimits({ burst: 2, refillMs: 600_000 });
     check("the first creation inside the burst is only refused by the path", await refusal(gone), "PathError");
     check("and so is the second", await refusal(gone), "PathError");
@@ -687,10 +646,8 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // The nickname is reserved before the first await (Q2.245), so every refusal after that point has to hand it back.
   {
     const rig = rigWith({ resume: true });
-    // CI installs no harness, so availability is the rig's word here as describe already is; the real one probes PATH.
     rig.runtime.availability = async () => [
       { id: "kimi", displayName: "fake", available: true, installable: false, loggedIn: true, hint: null, lastStartRefusal: null },
     ];
@@ -713,10 +670,8 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // REEMOAT_SESSION_CREATE_BURST above the default is a raise at boot, and the refill is too slow to reach it.
   {
     const gone = join(users, "u_alice", "no_such_dir_at_all");
-    // PathError is a creation the bucket let through; the missing cwd stops it before anything is spawned.
     const spend = async (registry: SessionRegistry, times: number): Promise<Record<string, number>> => {
       const counts: Record<string, number> = {};
       for (let i = 0; i < times; i += 1) {
@@ -753,7 +708,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await lowered.shutdown();
   }
 
-  // A boot pass may not evict: it wakes most recent first and eviction takes least recent, so it would park what it just restored.
   {
     const rig = rigWith({ resume: true });
     const store = storeOf([
@@ -763,7 +717,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     ]);
     const own = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
     own.restore({ reapOrphans: false });
-    // `ceilingFloorMs: 0` because these resume in the same millisecond the create below asks for a slot; the floor is asserted above.
     own.setSessionLimits({ live: 2, idleParkMs: 45 * 60_000, ceilingFloorMs: 0 });
     await own.autoResume({ ...options, concurrency: 1 });
 
@@ -782,7 +735,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // Driven through the real registry: `status` is derived, so a fixture that set it would assert against the thing under test (Q2.224).
   {
     const rig = rigWith({ resume: true, stallPrompt: true });
     const store = storeOf([
@@ -797,7 +749,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const busy = own.get("s_busy");
     check("two conversations, two agents", [own.liveSessionCount, quiet?.status, busy?.status], [2, "idle", "idle"]);
 
-    // Asserted first: a sweep that took everything regardless of age would satisfy every row below.
     check("a session that has just spoken is left alone", await own.parkIdleSessions(now), []);
     check("and it still has its agent", own.liveSessionCount, 2);
 
@@ -817,18 +768,15 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
     check("a session already released is not released again", await own.parkIdleSessions(later), []);
 
-    // A person's Stop must still end a parked conversation, and the status must follow the reason.
     await quiet?.stop("stopped");
     check("a person can end a released conversation", quiet?.exit?.reason, "stopped");
     check("and it reads as ended, because this time somebody decided", quiet?.status, "exited");
     check("and it is not brought back at the next boot", autoResumable(quiet?.exit ?? null, quiet?.agentSessionId ?? null, "boot"), false);
-    // `stopped` answers true on a prompt: a message revives a conversation somebody ended.
     check("but a message does bring it back, which is the other half of that arm", autoResumable(quiet?.exit ?? null, quiet?.agentSessionId ?? null, "prompt"), true);
 
     await own.shutdown();
   }
 
-  // `session/prompt` has no deadline, so the silence sweep is the only thing that can end a turn the agent never answers.
   {
     const rig = rigWith({ resume: true, stallPrompt: true });
     const store = storeOf([
@@ -850,14 +798,12 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
     const sent = await wedged?.prompt("say something");
     await settle();
-    // The clock is taken after the prompt, not from `now`, which is stamped when the fixtures module is first imported.
     const started = Date.now();
     check("a prompt nobody answers leaves the session running", [sent?.kind, wedged?.status], ["accepted", "running"]);
     check("and the rig really is sitting on it", rig.stalledCount(), 1);
 
     check("a turn that has just started is left alone", own.abandonWedgedTurns(started), []);
     check("and so is one still inside the window", own.abandonWedgedTurns(started + 179 * 60_000), []);
-    // Q2.290: eight hours with the lid shut are not eight hours the agent said nothing in.
     const morning = started + 8 * 60 * 60_000;
     check("nor is a night this machine slept through held against the agent", own.abandonWedgedTurns(morning, morning), []);
     check("which has the whole window again from the moment it woke", own.abandonWedgedTurns(morning + 179 * 60_000, morning), []);
@@ -866,13 +812,11 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("past it the daemon stops waiting, and only on the turn", own.abandonWedgedTurns(later), ["s_wedged"]);
     check("the idle conversation beside it is untouched at the same age", [awake?.status, awake?.exit], ["idle", null]);
 
-    // The ending goes through the queue the turn's generator waits on, so `pump`'s finally lands a tick later.
     await settle();
 
     check("and the session is idle rather than ended", [wedged?.status, wedged?.exit], ["idle", null]);
     check("the conversation is still there, with its agent", [own.get("s_wedged") !== undefined, wedged?.agentSessionId], [true, "a_wedged"]);
     check("the turn is closed in the transcript, once, and says why", endsOf("s_wedged"), ["abandoned"]);
-    // Asserted on the methods sent: a `session/cancel` notification from `abandonTurn` would otherwise pass unseen (Q2.42).
     check(
       "and nothing was sent to the agent to make it happen",
       rig.inbound().filter((method) => method.startsWith("session/") && method !== "session/prompt"),
@@ -880,7 +824,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     );
     check("a turn already given up on is not given up on twice", own.abandonWedgedTurns(later), []);
 
-    // `abandonTurn` must clear `turnActive` itself, or every later prompt is refused as already in flight.
     const again = await wedged?.prompt("are you there");
     await settle();
     check("and the next message really does start a turn", [again?.kind, wedged?.status], ["accepted", "running"]);
@@ -890,7 +833,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       .filter((event) => event.type === "error");
     check("with nothing recorded about a prompt in flight", errors.length, 0);
 
-    // The abandoned request's late answer is fenced on its epoch, so it ends neither its closed turn nor the live one.
     check("the agent's late answer is accepted by the rig", rig.answerStalled(), true);
     await settle();
     check("but it does not end the turn it no longer belongs to", endsOf("s_wedged"), ["abandoned"]);
@@ -904,7 +846,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // The silence clock is the agent's (`lastAgentActivityAt`): a person typing into a stuck turn must not reset it.
   {
     const rig = rigWith({ resume: true, stallPrompt: true });
     const store = storeOf([interruptedRow("s_poked", "daemon_restarted", "a_poked")]);
@@ -915,7 +856,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
     const poked = own.get("s_poked");
     await poked?.prompt("go and think about it");
-    // 200ms either side of `started`: at millisecond resolution both clocks could otherwise land on the same number.
     await new Promise((resolve) => setTimeout(resolve, 200));
     const started = Date.now();
     check("a turn is open and nothing has answered it", [poked?.status, rig.stalledCount()], ["running", 1]);
@@ -936,7 +876,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       [(poked?.lastActivityAt ?? 0) > (poked?.lastAgentActivityAt ?? 0), poked?.lastAgentActivityAt ?? 0],
       [true, agentClockBefore],
     );
-    // At exactly the threshold: the agent's clock is 200ms past it and the session's 200ms short, so slack would not discriminate.
     check(
       "so the sweep still sees the silence it is measuring",
       own.abandonWedgedTurns(started + TURN_SILENCE_MS),
@@ -966,7 +905,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // Background work is invisible to `status`, so parking must defer on the task set fed from the wire (Q2.228).
   {
     const rig = rigWith({ resume: true });
     const store = storeOf([
@@ -978,7 +916,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.autoResume({ ...options, concurrency: 1 });
     const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
 
-    // The only row with no second signal: an initialize `_meta` the adapter refuses switches task reporting off with no error.
     check("the daemon asks to hear about background work", rig.caps()["_meta"], {
       jetbrains: { air: { version: 1, capabilities: ["asyncTasks"] } },
     });
@@ -997,7 +934,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("the agent announced work and the session says so", bg?.snapshot().backgroundTasks.map((task) => [task.id, task.state]), [["task_1", "running"]]);
     check("and still reads as an ordinary quiet session", bg?.status, "idle");
 
-    // The control: the two sessions are identical bar the announcement, so a clause that never parks claude fails here.
     check("the one with nothing running is still released", await own.parkIdleSessions(Date.now() + 31 * 60_000), ["s_plain"]);
 
     check("a session with work still running is not released", await own.parkIdleSessions(now + 24 * 60 * 60_000), []);
@@ -1012,7 +948,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await settle();
     check("the work ending is on the wire", bg?.snapshot().backgroundTasks.map((task) => task.state), ["completed"]);
     check("and the same sweep now releases it", await own.parkIdleSessions(now + 24 * 60 * 60_000), ["s_bg"]);
-    // Was `[]`: a release kept nothing, so what had finished vanished with the process (Q2.234).
     check(
       "and a released session claims no running work, and still lists what finished",
       own.get("s_bg")?.snapshot().backgroundTasks.map((task) => [task.id, task.state]),
@@ -1022,8 +957,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // claude-agent-acp's `toAcpNotifications` numbers via `applyMessageId`, but `AsyncTaskRuntime` sends bare updates.
-  // Once a connection has numbered one message, an unnumbered one gets a `~` id; an agent that numbers nothing keeps joining.
   {
     const rig = rigWith({ resume: true });
     const store = storeOf([
@@ -1064,7 +997,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // A terminal state is not final: claude-agent-acp sends `stopped` then `completed` for one task, and the later word wins.
   {
     const rig = rigWith({ resume: true });
     const store = storeOf([interruptedRow("s_fix", "daemon_restarted", "a_fix")]);
@@ -1087,7 +1019,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     rig.notify("a_fix", { sessionUpdate: "async_task_state_update", asyncTaskId: "t", state: "completed" });
     await settle();
     check("and the real edge behind it corrects the row", own.get("s_fix")?.snapshot().backgroundTasks.map((task) => task.state), ["completed"]);
-    // `endedAt` is the daemon's own stamp (nothing on the wire carries one), so relabelling a terminal row must not move it.
     const stampedAt = own.get("s_fix")?.snapshot().backgroundTasks[0]?.endedAt ?? null;
     check("the end was stamped when it ended", typeof stampedAt === "number" && stampedAt > 0, true);
     rig.notify("a_fix", { sessionUpdate: "async_task_state_update", asyncTaskId: "t", state: "failed" });
@@ -1121,7 +1052,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // `paused` looks finished and is not: the live test is the complement of the adapter's `isTerminal`.
   {
     const words = ["completed", "failed", "stopped", "paused"] as const;
     const released: string[] = [];
@@ -1182,19 +1112,16 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("but an agent running something is not, and the create is refused", await refusal(gone), "too_many_sessions");
     check("and it still has its agent", own.get("s_only")?.status, "idle");
 
-    // A stop clears the task set (the agent's shutdown kills those processes) and says so in one row, not one per task.
     await own.get("s_only")?.stop("stopped");
     const said = (own.get("s_only")?.log.read(0, 1000, 1024 * 1024) ?? [])
       .filter((stored) => stored.event.type === "error")
       .map((stored) => (stored.event as { message: string }).message);
     check("a stop says what it was still running, once", said, [stoppedWithBackgroundWork(1)]);
-    // Was `[]`: the row now outlives its agent, and reads stopped rather than running for ever (Q2.234).
     check(
       "and the session then claims nothing running: the row it had reads stopped",
       own.get("s_only")?.snapshot().backgroundTasks.map((task) => [task.id, task.state, task.endedAt !== null]),
       [["build", "stopped", true]],
     );
-    // The sentence names the agent: `doStop` also runs on `daemon_shutdown` and `config_changed`, where the session has not ended.
     check(
       "and it is the agent that was shut down, never the session that ended",
       [stoppedWithBackgroundWork(1).includes("session"), stoppedWithBackgroundWork(2)],
@@ -1204,7 +1131,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // Finished work belongs to the conversation, not to the process that did it (Q2.234): replaced, parked and restarted, it stays listed.
   {
     const seed = interruptedRow("s_carry", "daemon_restarted", "a_carry");
     const rows = new Map<string, PersistedSession>([[seed.id, seed]]);
@@ -1229,7 +1155,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     own.restore({ reapOrphans: false });
     await own.autoResume({ ...options, concurrency: 1 });
     const carry = own.get("s_carry");
-    // Sorted by id: rows spawned in one millisecond tie on startedAt, and the order is not what is under test.
     const rowsOf = (session = carry): string[][] =>
       (session?.snapshot().backgroundTasks ?? []).map((task) => [task.id, task.state]).sort((a, b) => a[0]!.localeCompare(b[0]!));
     const errorsOf = (session = carry): string[] =>
@@ -1250,7 +1175,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     ]);
     const endedAt = carry?.snapshot().backgroundTasks.find((task) => task.id === "wf_done")?.endedAt ?? null;
 
-    // The same door an effort change from ultracode takes: stop("config_changed"), then a resume on the same conversation.
     const launched = rig.launches();
     await carry?.applyCredentialChange();
     check("the agent was replaced under the conversation", [rig.launches() - launched, carry?.status], [1, "idle"]);
@@ -1297,7 +1221,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
         ["wf_done", "completed"],
       ],
     ]);
-    // This rig publishes no controls and no commands, so the memory is tasks alone.
     check("and a memory of tasks alone does not tell a client to fetch an empty command list", back?.commandsRevision, 0);
 
     await back?.resume();
@@ -1307,7 +1230,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await second.shutdown();
   }
 
-  // Only a stop that keeps the conversation keeps its rows: one nothing can revive has none to answer for.
   {
     const rig = rigWith({ resume: true });
     const own = new SessionRegistry(new MemoryEventStore(), storeOf([interruptedRow("s_gone", "daemon_restarted", "a_gone")]), undefined, rig.runtime);
@@ -1329,7 +1251,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // The merge and the two bounds, driven as functions: the cap in memory and the budget on disk.
   {
     const row = (id: string, state: BackgroundTask["state"], startedAt: number, endedAt: number | null): BackgroundTask => ({
       id,
@@ -1395,7 +1316,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     );
   }
 
-  // Parking must be invisible (Q2.224): commands and controls stay published and nothing is written to the transcript.
   {
     const rig = rigWith({ resume: true, config: true });
     const store = storeOf([interruptedRow("s_hush", "daemon_restarted", "a_hush")]);
@@ -1429,7 +1349,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // `MAX_TRACKED_ASYNC_TASKS` counts live tasks, not rows: a finished row is evicted to track a new live one.
   {
     const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
     const spawn = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -1474,7 +1393,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       capped?.snapshot().backgroundTasks.every((task) => task.state === "completed"),
       true,
     );
-    // The sweep is not run here: it would dispose the agent and every notify below would assert nothing.
     rig.notify("a_cap", spawn("the_build"));
     await settle();
     const after = capped?.snapshot().backgroundTasks ?? [];
@@ -1537,7 +1455,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // `readAsyncTaskEdge` drops an unreadable update whole, so an unknown state word leaves the task live and deferring.
   {
     const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
     const rig = rigWith({ resume: true });
@@ -1610,7 +1527,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       ],
       [true, true],
     );
-    // `clip` puts its loss note inside the budget, so the lengths are at or under it rather than equal to it.
     check("and the cut is counted rather than silent", big?.description.endsWith("bytes]"), true);
     rig.notify("a_read", {
       sessionUpdate: "async_task_progress",
@@ -1627,7 +1543,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // `reportsBackgroundTasks` tells nothing running from nobody asked, and is read off the agent's initialize answer.
   {
     for (const [advertises, want] of [
       [true, true],
@@ -1654,7 +1569,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     }
   }
 
-  // `clearContext` re-keys the ACP session, so pre-clear tasks must go with it or they read as running for ever.
   {
     const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
     const rig = rigWith({ resume: true });
@@ -1706,7 +1620,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // `stopped: false` is a 200 (a lost race, like the no_turn of cancel); an id never announced is a 404.
   {
     for (const [answer, want] of [
       [true, { status: 200, body: { stopped: true } }],
@@ -1730,7 +1643,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       });
       await settle();
 
-      // Over the route, so the status map and envelope are asserted and not only `stopBackgroundTask`.
       const routed = createApp({
         registry: own,
         verifier,
@@ -1784,7 +1696,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
   }
 
 
-  // Swept as near-miss pairs: a wrong namespace or a truthy string is each one edit away from passing.
   {
     const rig = rigWith({ resume: true });
     const store = storeOf([interruptedRow("s_bgm", "daemon_restarted", "a_bgm")]);
@@ -1805,7 +1716,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       ["the marker in the wrong namespace is not this one", { claudeCode: { asyncTasks: { backgrounded: true } } }, false],
       ["nor is an `air` that is an array", { jetbrains: { air: [{ asyncTasks: { backgrounded: true } }] } }, false],
       ["nor an `air` holding no `asyncTasks`", { jetbrains: { air: { version: 1 } } }, false],
-      // Q6.119: a call that answered it runs on, which is how claude's Agent and Workflow launch in the background.
       ["a call that answered `async_launched` is backgrounded", { claudeCode: { toolName: "Agent", toolResponse: { status: "async_launched", agentId: "a1" } } }, true],
       ["and one that answered `completed` is not", { claudeCode: { toolName: "Agent", toolResponse: { status: "completed" } } }, false],
       ["nor a response that is a string", { claudeCode: { toolResponse: "async_launched" } }, false],
@@ -1816,7 +1726,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     for (const [what, meta, want] of cases) {
       at += 1;
       const toolCallId = `call_${at}`;
-      // `backgrounded` rides the `tool_call_update`, not the call.
       rig.notify("a_bgm", { sessionUpdate: "tool_call", toolCallId, title: "Bash", kind: "execute", status: "in_progress" });
       rig.notify("a_bgm", {
         sessionUpdate: "tool_call_update",
@@ -1824,7 +1733,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
         status: "completed",
         ...(meta === undefined ? {} : { _meta: meta }),
       });
-      // A tool draft is held until the next update, so one more arrival flushes it into the log.
       rig.notify("a_bgm", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "." } });
       await settle();
       const drawn = (own.get("s_bgm")?.log.read(0, 1000, 1024 * 1024) ?? [])
@@ -1837,7 +1745,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       check(what, drawn, [want]);
     }
 
-    // Q6.119: the step a backgrounded subagent hands its report back with ends it, and only under the spawn it names.
     const closing: readonly (readonly [string, Record<string, unknown>, string, boolean])[] = [
       ["the hand-back under its spawn is that delegation's last step", { claudeCode: { toolName: "SubagentHandback", parentToolUseId: "toolu_spawn" } }, "SubagentHandback", true],
       ["the same tool with no parent ends nothing", { claudeCode: { toolName: "SubagentHandback" } }, "SubagentHandback", false],
@@ -1863,7 +1770,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // The listing nulls `outputFilePath` but keeps the key; the single-session read and the WS snapshot keep the value.
   {
     const rig = rigWith({ resume: true });
     const store = storeOf([interruptedRow("s_list", "daemon_restarted", "a_list")]);
@@ -1923,7 +1829,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // `markInterrupted` must not relabel a parked row, or the next boot pass would resume it.
   {
     const rig = rigWith({ resume: true });
     const rows = [interruptedRow("s_wake", "daemon_restarted", "a_wake")];
@@ -1956,7 +1861,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       roots: [users],
       logins: new AgentLoginRuns({ runtime: second.sessionRuntime, onWarning: () => {} }),
     }).app;
-    // A parked session's worktree may not be removed: every later prompt would answer `workspace_missing` before it could resume.
     const held = await routed.fetch(
       new Request("http://d/sessions/s_wake/workspace", {
         method: "DELETE",
@@ -1980,7 +1884,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     );
     check("a message wakes it", woke.status, 202);
     check("on the same conversation the agent already had", rig.resumes().at(-1)?.sessionId, "a_wake");
-    // kimi's turn ends a moment after its answer: its log is asked first whether it failed (Q6.133).
     await new Promise((resolve) => setTimeout(resolve, 200));
     check("and it is live again", [second.get("s_wake")?.status, second.liveSessionCount], ["idle", 1]);
 
@@ -1997,13 +1900,11 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const own = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
     own.restore({ reapOrphans: false });
     await own.autoResume({ ...options, concurrency: 1 });
-    // `s_new` wakes after `s_old`, so least recently active has something to be wrong about.
     await own.parkIdleSessions(Date.now() + 31 * 60_000);
     await own.get("s_old")?.resume();
     await own.get("s_new")?.resume();
     check("two agents resident, one conversation still released", [own.liveSessionCount, own.get("s_want")?.status], [2, "parked"]);
 
-    // `makeRoomForWake` reads the real clock, so both `idleParkMs` and the ceiling floor are lowered for this fixture (Q7.113).
     own.setSessionLimits({ live: 2, idleParkMs: 1, ceilingFloorMs: 0 });
     await own.get("s_want")?.resume();
     check("the machine stays at its ceiling", own.liveSessionCount, 2);
@@ -2049,7 +1950,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("a sweep is armed at start", [armed.length, armed[0]?.delay], [1, 60_000]);
     check("and nothing has run yet", sweeps, 0);
 
-    // A self-rescheduling timeout, not an interval, so a slow sweep never overlaps itself.
     const first = armed.shift();
     first?.fire();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -2061,7 +1961,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await new Promise((resolve) => setTimeout(resolve, 0));
     check("what it released is reported, so a vanished agent is never silent", reported, [["s_a", "s_b"]]);
 
-    // `enabled` is read every tick: `daemon.ts` finishes reading its environment after the registry exists.
     allowed = false;
     parked = ["s_c"];
     armed.shift()?.fire();
@@ -2080,7 +1979,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and is idempotent, like every other shutdown here", armed.length, 0);
   }
 
-  // Q2.290: timers do not run while a machine sleeps, so a tick long overdue is how the sleep is known.
   {
     const armed: (() => void)[] = [];
     const told: (number | null)[] = [];
@@ -2115,22 +2013,24 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await parking.shutdown();
   }
 
-  // The two sweeps share a clock and nothing else: a throw in the park, or in its report, must not cost that tick its reap.
   {
     const armed: (() => void)[] = [];
     const ran: string[] = [];
     const abandoned: string[][] = [];
-    let breaking: "park" | "report" = "park";
+    const warned: string[] = [];
+    let breaking: "park" | "report" | "reap" | "nothing" = "park";
     const parking = IdleParking.start({
       park: async () => {
         ran.push("park");
         if (breaking === "park") throw new Error("the park sweep broke");
-        return ["s_quiet"];
+        return breaking === "report" ? ["s_quiet"] : [];
       },
       reap: () => {
         ran.push("reap");
+        if (breaking === "reap") throw new Error("the reap broke");
         return ["s_wedged"];
       },
+      onWarning: (detail) => void warned.push(detail),
       schedule: (fire) => {
         armed.push(fire);
         return {
@@ -2157,11 +2057,25 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await new Promise((resolve) => setTimeout(resolve, 0));
     check("a park whose report throws costs the reap nothing either", ran, ["park", "reap", "park", "reap"]);
     check("which reports in its turn", abandoned, [["s_wedged"], ["s_wedged"]]);
+    check("a sweep that goes on failing is said once, not every minute", warned, ["parking idle sessions failed: the park sweep broke"]);
+
+    const tickWith = async (what: typeof breaking): Promise<void> => {
+      breaking = what;
+      armed.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    await tickWith("reap");
+    check("the other one failing is said under its own name", warned.slice(1), ["giving up on wedged turns failed: the reap broke"]);
+    await tickWith("nothing");
+    await tickWith("park");
+    check("and one that passed and fails again is said again", warned.slice(2), ["parking idle sessions failed: the park sweep broke"]);
+    check("the clock goes on through all of it", armed.length, 1);
+    const wiring = readFileSync(new URL("../scripts/daemon.ts", import.meta.url), "utf8").split("IdleParking.start({")[1]?.split("\n});")[0] ?? "";
+    check("and the daemon gives it somewhere to be said", wiring.includes("onWarning: "), true);
 
     await parking.shutdown();
   }
 
-  // A tap on a parked session records the choice and wakes nothing; it takes effect at the next message.
   {
     let armConfigSet: (() => void) | null = null;
     const rig = rigWith({ resume: true, config: true, onConfigSet: () => armConfigSet?.() });
@@ -2174,7 +2088,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
     await own.parkIdleSessions(Date.now() + 31 * 60_000);
     check("released", cfg?.status, "parked");
-    // Parking keeps the controls published; cleared, the client would refuse the tap.
     check("and its controls are still offered", cfg?.snapshot().agentConfig?.options.map((o) => o.id), ["model"]);
 
     const before = rig.launches();
@@ -2185,16 +2098,12 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and it is still released", cfg?.status, "parked");
     check("nothing has been sent to any agent", rig.configSets(), []);
 
-    // Validated against the remembered options, so a bad value is refused now rather than dropped at the wake.
     const bad = await cfg?.setConfigOption("model", "no-such-model");
     check("a value the agent does not offer is still refused", bad?.kind, "invalid_value");
     const missing = await cfg?.setConfigOption("nonsense", "x");
     check("and so is an option it never had", missing?.kind, "unknown_option");
 
-    // A tap inside the wake's config replay must answer busy (`resuming` in `replacingConfig`), not be silently overwritten.
-    // Collected into an array so a hook that never fired is a distinguishable answer.
     const midWake: string[] = [];
-    // Sampled when the fresh agent, still on its own default, receives the replay: the moment the strip used to show it (Q2.254).
     const shownMidWake: unknown[] = [];
     armConfigSet = () => {
       shownMidWake.push(cfg?.snapshot().agentConfig?.options[0]?.value);
@@ -2225,7 +2134,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // claude's effort `default` is resolved by the patched adapter, and only claude is asked (Q6.121).
   {
     const rig = rigWith({ resume: true, config: true, effortDefault: "answers" });
     const store = storeOf([{ ...interruptedRow("s_eff", "daemon_restarted", "a_eff"), agent: "claude" }]);
@@ -2251,7 +2159,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     });
     const modelOf = () => session?.snapshot().agentConfig?.options.find((option) => option.id === "model")?.value;
     for (let waited = 0; modelOf() !== "opus" && waited < 1_000; waited += 5) await settle(5);
-    // The stub still holds sonnet, so the adapter will answer "high"; what is drawn meanwhile is opus's remembered "medium".
     check("an update the agent sends by itself carries the level it last had for that model", [modelOf(), effort()?.resolvedDefault], ["opus", "medium"]);
     await settle(300);
     rig.holdEffort(0);
@@ -2287,7 +2194,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // cursor's controls other than its mode are its model's, published only by a live agent: a model chosen while parked wakes it (Q2.249).
   {
     const rig = rigWith({ resume: true, config: true, effort: true });
     const store = storeOf([
@@ -2308,7 +2214,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       [shown(cur), shown(off), shown(kimi)],
       [["model=opus", "effort=medium"], ["model=opus", "effort=medium"], ["model=opus", "effort=medium"]],
     );
-    // Set live, so a replay of it onto the next model would be visible on the wire.
     for (const one of [cur, off, kimi]) await one?.setConfigOption("effort", "high");
     await off?.stop("stopped");
     await own.parkIdleSessions(Date.now() + 31 * 60_000);
@@ -2346,7 +2251,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // `revivableByPrompt` is the one gate: a stopped session keeps its controls and defers a choice like a parked one.
   {
     const rig = rigWith({ resume: true, config: true });
     const store = storeOf([interruptedRow("s_off", "daemon_restarted", "a_off")]);
@@ -2363,7 +2267,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // Parked controls are written to `agent_state_json` and adopted on restore, so this crosses two registries over one store.
   {
     const seed = interruptedRow("s_keep", "daemon_restarted", "a_keep");
     const rows = new Map<string, PersistedSession>([[seed.id, seed]]);
@@ -2391,14 +2294,12 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const back = second.get("s_keep");
     check("a restarted daemon brings a parked session's controls back", back?.snapshot().agentConfig?.options[0]?.id, "model");
     check("without starting anything", back?.status, "parked");
-    // The restored revision must be above 0: the web client reads 0 as nothing to fetch.
     check("at a revision a client will actually fetch", (back?.commandsRevision ?? 0) > 0, true);
     const tapped = await back?.setConfigOption("model", "sonnet");
     check("and a tap on them is recorded rather than refused", tapped?.kind, "ok");
     await second.shutdown();
   }
 
-  // Restore asks `revivableByPrompt` again over the stored exit, so a row nothing can revive adopts no controls.
   {
     const seed = interruptedRow("s_refused", "daemon_restarted", "a_refused");
     const store = storeOf([
@@ -2419,7 +2320,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // An oversized choice list is refused whole, not clipped: a shorter list would make `setConfigOption` refuse real values.
   {
     const choice = (n: number) => ({ value: `m${n}`, name: `Model ${n}`, description: `a sentence about model ${n}`, group: null });
     const optionOf = (count: number) => ({
@@ -2440,7 +2340,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       [false, ...Array.from({ length: 361 }, () => true)],
     );
     check("and one past the bound is not kept at all, rather than kept short", reduceAgentState({ modes: null, options: [optionOf(4000)] }, none), null);
-    // Nothing to remember is null, so an empty pair does not seed a non-zero commands revision.
     check("a pair with nothing in it is not remembered at all", reduceAgentState({ modes: null, options: [] }, none), null);
     check("nor is one with only a mode and no options", reduceAgentState({ modes: { current: "plan", available: [] }, options: [] }, none), null);
     check("but a command list with no options is", reduceAgentState({ modes: null, options: [] }, { commands: [{ name: "context", description: "", hint: null }], dropped: 0 })?.commands.commands.length, 1);
@@ -2461,7 +2360,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // A stored value beats the env file; `REEMOAT_IDLE_PARK_MINUTES` is only the default for a machine nobody has set.
   {
     const rig = rigWith({ resume: true });
     const kept = new Map<string, string>();
@@ -2471,7 +2369,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     };
     const own = new SessionRegistry(new MemoryEventStore(), storeOf([]), undefined, rig.runtime);
     own.restore({ reapOrphans: false });
-    // What an env file asked for, exactly as `daemon.ts` injects it.
     own.setSessionLimits({ idleParkMs: 45 * 60_000 });
     own.setMachineSettingsStore(settings);
 
@@ -2496,8 +2393,7 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       return [response.status, await response.json()];
     };
 
-    // The other setting in the view, untouched here (Q1.664).
-    const RUNS_ON = { runCommands: true, runCommandsLocked: false };
+    const RUNS_ON = { runCommands: true, runCommandsLocked: false, runsAtOnce: 4 };
     const [readStatus, read] = await call("GET");
     check("with nothing stored, the configuration is what is in force", [readStatus, read.settings], [200, { idleReleaseMinutes: 45, ...RUNS_ON }]);
 
@@ -2510,11 +2406,10 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     live.setSessionLimits({ idleParkMs: 45 * 60_000 });
     live.setMachineSettingsStore(settings);
     await live.autoResume({ ...options, concurrency: 1 });
-    check("a session quiet past the saved five minutes is released", await live.parkIdleSessions(now + 6 * 60_000), ["s_five"]);
-    check("which the configured forty-five would not have taken", live.machineSettings(), { idleReleaseMinutes: 5, ...RUNS_ON });
+    check("a session quiet past the saved five minutes is released", await live.parkIdleSessions(Date.now() + 6 * 60_000), ["s_five"]);
+    check("which the configured forty-five would not have taken", live.machineSettings(), { idleReleaseMinutes: 5, runCommands: true, runCommandsLocked: false });
     await live.shutdown();
 
-    // `0` is a real answer, not unset: a falsy value read as absent is how a switch turns itself back on.
     const [, off] = await call("PATCH", { idleReleaseMinutes: 0 });
     check("zero is stored as a choice, not read as unset", off.settings, { idleReleaseMinutes: 0, ...RUNS_ON });
     check("and nothing is released while it says so", own.idleParkEnabled, false);
@@ -2531,12 +2426,10 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and more than the ceiling", hugeStatus, 400);
     check("none of which changed what is stored", [...kept.entries()], [["idleReleaseMinutes", "0"]]);
 
-    // A multi-key body is all-or-nothing: a valid key beside a bad one must not be written.
     const [mixedStatus, mixed] = await call("PATCH", { idleReleaseMinutes: 5, anythingElse: 1 });
     check("a body with one bad key is refused", [mixedStatus, mixed.error.code], [400, "unknown_setting"]);
     check("and the good key beside it was not written", [...kept.entries()], [["idleReleaseMinutes", "0"]]);
     check("so the running daemon still holds what it held", own.idleParkEnabled, false);
-    // Table and running daemon compared together: `GET /settings` answers from the registry and cannot see the drift alone.
     check(
       "and the table and the running daemon did not drift apart",
       [kept.get("idleReleaseMinutes") ?? null, String((await call("GET"))[1].settings.idleReleaseMinutes)],
@@ -2546,6 +2439,11 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const [firstBadStatus, firstBad] = await call("PATCH", { anythingElse: 1, idleReleaseMinutes: 5 });
     check("and the same body the other way round is refused too", [firstBadStatus, firstBad.error.code], [400, "unknown_setting"]);
     check("with the table still untouched", [...kept.entries()], [["idleReleaseMinutes", "0"]]);
+    const room = async (runsAtOnce: unknown): Promise<unknown> => {
+      const [status, body] = await call("PATCH", { runsAtOnce });
+      return status === 200 ? body.settings.runsAtOnce : body.error.code;
+    };
+    check("how many runs at once: one to fifty, whole, kept as it was when refused", [await room(1), await room(50), await room(0), await room(51), await room(2.5), await room(null), (await call("GET"))[1].settings.runsAtOnce, await room(4)], [1, 50, "invalid_setting", "invalid_setting", "invalid_setting", "invalid_setting", 50, 4]);
 
     await own.shutdown();
   }
@@ -2579,7 +2477,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     await own.shutdown();
   }
 
-  // A live session cannot be given up on (`onResumed` clears the verdict), so only the reachable shape is asserted.
   {
     const rig = rigWith({ resume: true, forgotten: true });
     const store = storeOf([
@@ -2613,7 +2510,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
   }
 
   {
-    // Two sessions on one agent that cannot reattach: the per-agent memo must spare the second a spawn.
     const rig = rigWith({ resume: false });
     const store = storeOf([
       interruptedRow("s_u1", "daemon_restarted", "a_u1"),
@@ -2625,17 +2521,14 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
     const one = own.get("s_u1");
     check("an agent that cannot resume leaves the session interrupted", one?.status, "interrupted");
-    // `previousExit` is restored, or `start_failed` would overwrite the reason and the session could never come back.
     check("with its original reason intact", one?.exit?.reason, "daemon_restarted");
     check("and it says so on the snapshot", one?.snapshot().resume?.state, "failed");
     check("both are skipped", report.skipped, 2);
-    // The resume capability is readable only after a start, so the first spawn is unavoidable.
     check("but only one agent was ever started", rig.launches(), 1);
     await own.shutdown();
   }
 
   {
-    // An agent that starts and then refuses the resume itself.
     const rig = rigWith({ resume: true, failResume: true });
     const store = storeOf([interruptedRow("s_fail", "daemon_shutdown", "a_fail")]);
     const own = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
@@ -2646,7 +2539,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("a refused resume leaves the reason alone", failed?.exit?.reason, "daemon_shutdown");
     check("and the status with it", failed?.status, "interrupted");
     check("the budget is spent, not looped", [rig.resumes().length, report.failed], [2, 1]);
-    // One error, on the last attempt: the log evicts a prefix, so per-attempt events would cost the operator's first prompt.
     const written = failed?.log.read(0, 1000, 1024 * 1024) ?? [];
     check(
       "and says so once rather than per attempt",
@@ -2663,7 +2555,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
   {
     const rig = rigWith({ resume: true, forgotten: true });
-    // `storeOf` discards writes; persistence is under test here, so this store keeps them.
     const saved = new Map<string, PersistedSession>();
     const store: SessionStore = {
       put: (row) => void saved.set(row.id, row),
@@ -2683,7 +2574,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and says why nobody is coming", lost?.snapshot().resume?.error?.code, "agent_forgot_session");
     await first.shutdown();
 
-    // The one persisted retry verdict: it is a fact about the agent's disk, not about an attempt of ours.
     const spawnsBefore = rig.launches();
     const second = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
     second.restore({ reapOrphans: false });
@@ -2703,15 +2593,12 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
 
     check("a session refused with the capability still comes back", report.resumed, 1);
     check("and is idle rather than stranded", own.get("s_fio")?.status, "idle");
-    // Declared first because the daemon wants it, dropped only after the agent refuses it.
     check("having been asked twice, with then without", rig.fileIoAtResume(), [true, false]);
-    // One retry, not a loop: the second failure would be a real one.
     check("and no retry budget was spent on it", own.get("s_fio")?.resumeAttemptCount, 0);
     await own.shutdown();
   }
 
   {
-    // A cleared conversation claude never wrote down is opened fresh: claude writes the transcript with the first turn.
     const rig = rigWith({ resume: true, forgotten: true });
     const store = storeOf([interruptedRow("s_clr", "daemon_restarted", "a_clr")]);
     const own = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
@@ -2727,10 +2614,8 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("the session is idle rather than stranded", own.get("s_clr")?.status, "idle");
     check("without asking the agent to resume what is not there", rig.resumes().length, 0);
     check("and one agent started, not two", rig.launches(), 1);
-    // The id moves to the new conversation, or the next boot would fail on the dead one.
     check("on a conversation the agent gave us", own.get("s_clr")?.agentSessionId, "conv_1");
 
-    // Only the last marker or prompt decides whether the conversation is empty; an older clear must not.
     const clr = own.get("s_clr");
     clr?.log.append({ type: "prompt", text: "we talked about it", attachments: [], from: null });
     clr?.log.append({ type: "context_cleared", agentSessionId: "a_newer", previousAgentSessionId: "conv_1" });
@@ -2744,7 +2629,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
   }
 
   {
-    // `turnCounter`, not an absent prompt in the log, says a conversation never had a turn.
     const rig = rigWith({ resume: true, forgotten: true });
     const store = storeOf([
       { ...interruptedRow("s_untouched", "daemon_restarted", "a_untouched"), turnCounter: 0 },
@@ -2774,7 +2658,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
   }
 
   {
-    // A missing worktree spawns nothing: claude's adapter rejects a nonexistent cwd anyway.
     const rig = rigWith({ resume: true });
     const store = storeOf([interruptedRow("s_gone", "daemon_restarted", "a_gone", false)]);
     const own = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
@@ -2818,7 +2701,6 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     const store = storeOf([
       interruptedRow("s_typed", "daemon_shutdown", "a_typed"),
       interruptedRow("s_killed", "stopped", "a_killed"),
-      // `create = false` points this row's workspace at a directory that was never made.
       interruptedRow("s_gone", "daemon_shutdown", "a_gone", false),
     ]);
     const own = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
@@ -2844,26 +2726,22 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
       return response.status;
     };
 
-    // The workspace is checked on every message, not only before a resume.
     check("a message to a session whose folder is gone is refused", await say("s_gone"), 409);
 
     check("a message to an interrupted session is accepted", await say("s_typed"), 202);
     check("because the daemon resumed it first", rig.resumes()[0]?.sessionId, "a_typed");
-    // A prompt revives a stopped session; only the boot pass leaves it stopped.
     check("a message to a stopped one starts it again", await say("s_killed"), 202);
     check("because that one was resumed as well", rig.resumes().length, 2);
     await own.shutdown();
   }
 
   {
-    // A launch resolving after its session was re-armed must be disposed, not adopted; the rig's stall outlasts the first budget.
     const rig = rigWith({ resume: true, stallMs: 150 });
     const store = storeOf([interruptedRow("s_late", "daemon_restarted", "a_late")]);
     const own = new SessionRegistry(new MemoryEventStore(), store, undefined, rig.runtime);
     own.restore({ reapOrphans: false });
     const managed = own.get("s_late");
 
-    // `doResume` restores the original exit on a timeout, which keeps the session resumable for the retry.
     const timedOut = await managed
       ?.resume(20)
       .then(() => "(resumed)", (error: unknown) => (error instanceof Error ? error.name : String(error)));
@@ -2871,17 +2749,14 @@ process.stdout.write("\nputting agents back on interrupted sessions\n");
     check("and its session is terminal again, as it was", managed?.terminal, true);
     check("with the reason it actually ended on, not the failed revival", managed?.exit?.reason, "daemon_restarted");
 
-    // The retry re-arms the session, clearing `startAbandoned`, while the first launch is still in flight.
     await managed?.resume(5_000);
     check("the retry brings the session back", managed?.status, "idle");
     check("and two agents really were started", rig.launches(), 2);
     check("both of which reached the agent's resume", rig.resumes().length, 2);
 
-    // Counted before any stop, so this is the abandoned launch's own dispose rather than a teardown.
     check("the abandoned launch's agent was disposed rather than orphaned", rig.disposed(), 1);
 
     await own.shutdown();
-    // The survivor is disposed once, by shutdown, so the count above was not the adopted agent.
     check("and the live one goes with the daemon", rig.disposed(), 2);
   }
 }

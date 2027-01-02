@@ -5,10 +5,8 @@ import { MAX_SENT_FILE_BYTES, type KeepFileResult } from "../uploads.js";
 
 export const SEND_FILE_TOOL_NAME = "send_file";
 
-/** `file` is what the transcript now shows, `path` where it was read; a refusal is a sentence for the model, never an HTTP error. */
 export type SendFileResult = { ok: true; file: StoredFileRef; path: string } | { ok: false; message: string };
 
-/** No shorter than the longest path the platforms this runs on will open. */
 export const MAX_SEND_FILE_PATH_BYTES = 4096;
 
 export const SEND_FILE_INSTRUCTIONS =
@@ -39,10 +37,8 @@ export const SEND_FILE_TOOL = {
   },
 };
 
-/** ASCII only: a no-break or ideographic space at an end can be part of a real name, where a stray newline from the model is not. */
 const EDGE_WHITESPACE = /^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g;
 
-/** The path as the daemon will read it, or the refusal, worded for the model. */
 export function sendFileSource(args: Record<string, unknown>, cwd: string): { path: string } | string {
   const path = args["path"];
   const trimmed = typeof path === "string" ? path.replace(EDGE_WHITESPACE, "") : "";
@@ -53,7 +49,6 @@ export function sendFileSource(args: Record<string, unknown>, cwd: string): { pa
   return { path: isAbsolute(expanded) ? expanded : resolve(cwd, expanded) };
 }
 
-/** `path` is the one read, so a relative path taken from the wrong folder shows where it went. */
 export function sendFileRefusal(result: Exclude<KeepFileResult, { kind: "ok" }>, path: string): string {
   switch (result.kind) {
     case "missing":

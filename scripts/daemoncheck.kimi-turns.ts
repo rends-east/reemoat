@@ -25,7 +25,6 @@ process.stdout.write("\na turn kimi calls finished and that its provider refused
   check("its folder is the newest its index gives that exact id", kimiSessionDir(index, "session_1"), dir);
   check("and nobody's where the index has no such id", kimiSessionDir(index, "session_"), null);
 
-  // The line as 0.29.2 writes it, with the words of a real refusal shortened.
   const failed = (at: string, message: string): string =>
     `${at} WARN  acp: turn ended with failed reason  error=${JSON.stringify(JSON.stringify({ code: "provider.api_error", message, name: "APIStatusError", details: { statusCode: 403 }, retryable: false }))}`;
   const at = Date.parse("2026-12-23T10:00:00.000Z");
@@ -44,7 +43,6 @@ process.stdout.write("\na turn kimi calls finished and that its provider refused
   writeFileSync(join(dir, "logs", "kimi-code.log"), log, "utf8");
   check("a turn that spoke first and then failed is still a failure", await kimiTurnFailure("session_1", at, false, home), '403 You\'ve reached your "monthly" usage limit');
 
-  // Through a session: a stub that answers as kimi does, first silently, then in words, then busy with a turn of its own.
   const toAgent = new PassThrough();
   const toClient = new PassThrough();
   const send = (message: unknown): void => void toClient.write(`${JSON.stringify(message)}\n`);
@@ -122,7 +120,6 @@ process.stdout.write("\na turn kimi calls finished and that its provider refused
     mode = "words";
     check("and an answered one ends as it always did", await turn(), ["hello", "end: end_turn"]);
 
-    // kimi is busy with a turn it began itself: the message waits instead of failing, and a Stop still ends the wait.
     mode = "busy";
     prompts = 0;
     const waiting = turn();

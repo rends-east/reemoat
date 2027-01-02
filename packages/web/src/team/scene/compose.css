@@ -1,0 +1,5 @@
+.sc-nt-funnel {
+  display: flex;
+  margin-left: 12px;
+  color: var(--color-muted);
+}

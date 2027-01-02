@@ -1,56 +1,36 @@
-# A release, from a pushed tag: the tag is the decision, so there is no `workflow_dispatch`; re-run the jobs instead.
-# Every refusal is in `deploy/ci-release.sh`, which `deploycheck` drives; this file only calls it (Q4.135).
-
 name: release
 
 on:
   push:
     tags: ['v*']
 
-# Nothing by default: each job takes what it needs, and `plan`, which runs every gate, can write nothing.
 permissions: {}
 
 concurrency:
-  # Never cancelled: a superseded release is a half-pushed manifest. Keyed on the ref: two tags may release at once, two runs
-  # of one tag may not.
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  # Everything that can refuse, before anything reaches a registry. A bad tag
-  # costs seconds here and never gets as far as a build.
   plan:
     runs-on: ubuntu-latest
-    # Above `RELEASE_CHECK_WAIT_SECONDS` (2700), so a check gate that times out
-    # is this script's sentence rather than a runner kill with no explanation.
     timeout-minutes: 45
     permissions:
       contents: read
-      # Without it `gh run list` answers nothing, and every release refuses for want of a green check.
       actions: read
-      # The re-release gate reads the registry; with no credential it fails open and lets a published tag move.
       packages: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       image: ${{ steps.plan.outputs.image }}
-      # One list in `ci-release.sh`, in four shapes. `app_desktop` and `app_android` are for the `if:` lines: an empty matrix fails
-      # a job rather than skipping it.
-      app_targets: ${{ steps.plan.outputs.app_targets }}
-      app_matrix: ${{ steps.plan.outputs.app_matrix }}
-      app_desktop: ${{ steps.plan.outputs.app_desktop }}
-      app_android: ${{ steps.plan.outputs.app_android }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The tag's own commit, and the whole history behind it — the same
-          # reason `deploy.yml` gives, so an older ref still resolves.
           fetch-depth: 0
+          persist-credentials: false
 
-      # The re-release gate asks the registry through it.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -64,16 +44,13 @@ jobs:
           RELEASE_REF: ${{ github.sha }}
         run: deploy/ci-release.sh plan
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/reemoat-release/notes.md
           if-no-files-found: error
-          # A re-run uploads the same name again; without this that is a conflict.
           overwrite: true
 
-  # One job per architecture, pushed by digest and claiming no tag. A new one is added to `check.yml`'s image job as well, so
-  # `imagecheck` starts it before a release publishes it.
   image:
     needs: plan
     runs-on: ${{ matrix.runner }}
@@ -81,7 +58,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-      # Every verb re-runs every gate, so without it this job refuses before building.
       actions: read
     strategy:
       fail-fast: true
@@ -91,11 +67,13 @@ jobs:
             runner: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -109,45 +87,38 @@ jobs:
           RELEASE_PLATFORM: ${{ matrix.platform }}
         run: deploy/ci-release.sh image
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          # One artifact per architecture, named after it, so `manifest` can merge
-          # them into one directory without two legs overwriting each other.
           name: digest-${{ strategy.job-index }}
           path: ${{ runner.temp }}/reemoat-release/digests/*
           if-no-files-found: error
-          # Same reason as `release-notes` above: re-running one matrix leg must
-          # replace its digest, not collide with the one it wrote last time.
           overwrite: true
 
-  # The tags people pull. It waits for every app, so a failed one leaves nothing published and the version unspent (Q4.135).
-  # `skipped` counts as done: a release with no app target skips them.
   manifest:
-    needs: [image, app, app-android]
-    if: ${{ !cancelled() && needs.image.result == 'success' && (needs.app.result == 'success' || needs.app.result == 'skipped') && (needs['app-android'].result == 'success' || needs['app-android'].result == 'skipped') }}
+    needs: [image]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       packages: write
-      # The check gate again — see the `image` job. Every verb runs it.
       actions: read
-      # Both needed by the attestation below, and by nothing else here.
       id-token: write
       attestations: write
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
           merge-multiple: true
@@ -161,216 +132,35 @@ jobs:
           RELEASE_REF: ${{ github.sha }}
         run: deploy/ci-release.sh manifest
 
-      # The one provenance, over the index digest; the script turns buildx's own off. An operator checks it with
-      # `gh attestation verify oci://<image>:<tag> --repo <owner>/<repo>`.
-      - uses: actions/attest-build-provenance@v4
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.manifest.outputs.image }}
           subject-digest: ${{ steps.manifest.outputs.digest }}
           push-to-registry: true
 
-  # One artifact per desktop target, off the matrix `plan` emits from `ci-release.sh`'s table: never a list written here.
-  # The `if:` is required, since an empty matrix is an error and not zero legs.
-  app:
-    needs: plan
-    if: ${{ needs.plan.outputs.app_desktop != '' }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      # The check gate again. No `packages: read`: `plan` has already asked the registry, logged in.
-      actions: read
-    strategy:
-      # One failed leg need not spend the others; `publish` refuses a missing artifact in any case.
-      fail-fast: true
-      matrix: ${{ fromJSON(needs.plan.outputs.app_matrix) }}
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      # Not the runner's own Rust, which moves without notice; and `macos-x64` is a cross target on the arm64 runner.
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.triple }}
-
-      # The same list as `check.yml`'s leg: written twice, this job lacked it, and that spent v0.10.0 (Q4.135).
-      - uses: ./.github/actions/linux-app-deps
-        if: runner.os == 'Linux'
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/native/src-tauri
-          key: ${{ matrix.target }}
-
-      # Two installs: `packages/native` is outside the workspace (Q4.116), and the Tauri CLI is there.
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir packages/native install --frozen-lockfile
-
-      # `frontendDist` has to exist before Tauri reads the configuration, and the
-      # failure otherwise is a path error that reads like a config bug.
-      - run: pnpm web:build
-
-      # No staging step: `ci-release.sh app` stages a daemon host's payload itself, and refuses a leftover one on a client target.
-
-      # Which server this build opens on; an empty one is written out rather than left a blank nobody notices (Q4.127).
-      - name: default server
-        shell: bash
-        env:
-          SUGGESTED: ${{ vars.REEMOAT_DEFAULT_SERVER }}
-        run: |
-          echo "Default server compiled in: ${SUGGESTED:-none (the repository variable is unset)}" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: app
-        # The one step in this workflow that can land on Windows, where the
-        # default shell is pwsh and a POSIX script would not be run at all.
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          RELEASE_REF: ${{ github.sha }}
-          RELEASE_APP_TARGET: ${{ matrix.target }}
-          # One word the script can invoke: no runner has `tauri` on its PATH.
-          TAURI: ${{ github.workspace }}/packages/native/node_modules/.bin/tauri
-          # A repository variable, never a literal, so a fork inherits no server; unset is empty, which is no default (Q4.127).
-          # `nativecheck` allows this line in the two app jobs alone.
-          REEMOAT_DEFAULT_SERVER: ${{ vars.REEMOAT_DEFAULT_SERVER }}
-        run: deploy/ci-release.sh app
-
-      - uses: actions/upload-artifact@v7
-        with:
-          # `publish` downloads `app-*`. Named by target, so somebody re-running one leg knows which it is.
-          name: app-${{ matrix.target }}
-          path: ${{ runner.temp }}/reemoat-release/apps/*
-          if-no-files-found: error
-          # Same reason as `release-notes` and `digest-*`: a re-run of one leg
-          # must replace its artifact rather than collide with it.
-          overwrite: true
-
-  # A job and not a matrix leg: a matrix cannot scope a secret to one entry, so every desktop leg would hold the keystore.
-  app-android:
-    needs: plan
-    if: ${{ needs.plan.outputs.app_android == '1' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      # The check gate again. See the `app` job above for why there is no
-      # registry credential beside it.
-      actions: read
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      # Gradle's JDK. `gen/android` is committed, so nothing here runs `tauri android init`.
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-
-      # Four ABIs in one universal APK, which is why `app_triple` answers nothing
-      # for android and why the asset name carries no arch token.
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/native/src-tauri
-          key: android-release
-
-      # The runner's own NDK, so no third place pins a version. `tauri android build` reads `NDK_HOME`.
-      - name: the Android toolchain
-        run: |
-          set -euo pipefail
-          ndk=${ANDROID_NDK_LATEST_HOME:?the runner image carries no Android NDK}
-          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir packages/native install --frozen-lockfile
-      - run: pnpm web:build
-
-      # The desktop job's summary line, for the APK. Q4.127.
-      - name: default server
-        shell: bash
-        env:
-          SUGGESTED: ${{ vars.REEMOAT_DEFAULT_SERVER }}
-        run: |
-          echo "Default server compiled in: ${SUGGESTED:-none (the repository variable is unset)}" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: app
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          RELEASE_REF: ${{ github.sha }}
-          RELEASE_APP_TARGET: android
-          TAURI: ${{ github.workspace }}/packages/native/node_modules/.bin/tauri
-          # The desktop job's forward, for the APK — the same one line, and the
-          # only other place `nativecheck` allows it. Q4.127.
-          REEMOAT_DEFAULT_SERVER: ${{ vars.REEMOAT_DEFAULT_SERVER }}
-          # The only four repository secrets this workflow reads, in this job alone (`deploycheck`). An APK signed with a throwaway key
-          # could never be replaced on a device that took it.
-          RELEASE_ANDROID_KEYSTORE: ${{ secrets.RELEASE_ANDROID_KEYSTORE }}
-          RELEASE_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_ANDROID_KEYSTORE_PASSWORD }}
-          RELEASE_ANDROID_KEY_ALIAS: ${{ secrets.RELEASE_ANDROID_KEY_ALIAS }}
-          RELEASE_ANDROID_KEY_PASSWORD: ${{ secrets.RELEASE_ANDROID_KEY_PASSWORD }}
-        run: deploy/ci-release.sh app
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: app-android
-          path: ${{ runner.temp }}/reemoat-release/apps/*
-          if-no-files-found: error
-          overwrite: true
-
-  # Last, and only once the image it describes exists.
   publish:
-    needs: [plan, manifest, app, app-android]
-    # GitHub skips a job whose `needs` holds a skipped one, so without this a release with no app target gets no release page.
-    # About the graph only: what may be released is the script's to decide.
-    if: ${{ !cancelled() && needs.manifest.result == 'success' }}
+    needs: [plan, manifest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      # The only job that may write to the repository, and all it writes is the release.
       contents: write
       actions: read
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/reemoat-release
-
-      # Into `RELEASE_APP_DIR`'s default, so no env is set for it. A `pattern:` accepts a subset and says nothing, so `publish`
-      # re-derives the list and refuses by name.
-      - uses: actions/download-artifact@v8
-        if: ${{ needs.plan.outputs.app_targets != '' }}
-        with:
-          pattern: app-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/reemoat-release/apps
 
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_REF: ${{ github.sha }}
+          RELEASE_MARK_LATEST: ${{ vars.RELEASE_MARK_LATEST }}
         run: deploy/ci-release.sh publish

@@ -56,20 +56,20 @@ bug in the file.
 
 | Group | Covers | Entries | Heading |
 |---|---|---:|---|
-| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 161 | `###` |
-| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 154 | `###` |
-| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 525 | `####` |
-| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 75 | `###` |
+| [**Q1**](#identity-reachability-and-trust) | Identity, reachability, and what is deliberately not confined | 162 | `###` |
+| [**Q2**](#session-lifecycle-questions-and-attachments) | Session lifecycle, restart and resume, questions the agent asks, attachments, messages between agents, tasks | 157 | `###` |
+| [**Q3**](#the-web-client) | The web client — the list, the transcript, the composer, the ask card, the task board | 528 | `####` |
+| [**Q4**](#deployment-packaging-and-code-layout) | Deployment, packaging, and code layout | 76 | `###` |
 | [**Q5**](#invariants--rules-that-were-defects-first) | Invariants — rules that were defects first — and every bound in one table | 119 | `####` |
 | [**Q6**](#measured-behaviour-of-the-agents-and-the-tools) | Measured behaviour of the agents and of git, node and HTTP/2 | 92 | `###` |
-| [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 166 | `###` |
-| | | **1292** | |
+| [**Q7**](#open-questions-and-deliberate-non-goals) | Open questions and deliberate non-goals | 167 | `###` |
+| | | **1301** | |
 
 **The two largest groups are one level deeper, and counting only `###` is how the
 number comes out wrong.** Q3 and Q5 sit at `####` because each subdivides further
 with `###` dividers of its own (`### The relay`, `### Tokens and authentication`,
 and five more); promoting their entries would make them siblings of their own
-dividers. So the count is over **both** depths, and it says 1292 rather than the 648
+dividers. So the count is over **both** depths, and it says 1301 rather than the 654
 that reading one depth gives — a number that had been restated, and drifted, fifteen
 times before `docscheck` started asserting it against the real headings. It asserts
 this sentence too, both halves of it, for the same reason.
@@ -5292,6 +5292,15 @@ what every new computer does, so it is not asked for; a machine's own lock refus
 **An admin's sign-in can point the server's mail at a host of its own** and read the reset it then asks
 for, so it is still worth the server. Whoever reads the mailbox still has the account (Q1.310).
 
+**Amended 2026-12-30: one proof, not always the password.** With a second step on, a password alone still
+made a key, changed the address and deleted the account, and an account that signs in with Google or a
+passkey proved nothing at all. `prove` now decides for every one of these acts: a factor where one is on,
+else the password, else Google, else (an account with none) the credential itself. Renaming joined the
+list, since the name is what one signs in with. What was checked before a wait is checked again after it, in
+the same synchronous stretch as the write: a password changed meanwhile refuses the sign-in or the key it
+would have made. A sign-up is confirmed by the browser or the password that asked for it, and one request's
+link never makes another's account.
+
 **Status.** Current. Reverses Q1.630. `relaycheck.password-proof.ts` drives every act as a session and as
 a key, without a password, with a wrong one and with the right one; `cpctl` prompts where a route asks.
 
@@ -5393,6 +5402,33 @@ from its own terminal (`pnpm client devices approve`).
 **Status.** Current. Amends Q1.655 (off by default, one machine at a time) and Q1.665 (*All my devices*).
 `protocolcheck` pins the vectors, `daemoncheck.approvals.ts` the gate, `relaycheck.approvals.ts` the server
 with real gates behind it, `webcheck.approvals.ts` the app's list and card, `relaycheck.cli-e2e.ts` a script.
+
+### Q1.669 — Whose is an agent that stands on somebody else's computer?
+
+**Question.** Until schema 59 an agent had no owner of its own: it was its machine's owner's. A colleague could therefore
+make an agent only on a computer of their own.
+
+**Decision.** `agents.owner_id` beside `machines.owner_id`, and a machine is opened per workspace by its owner alone
+(`machine_shares`, `setMachineAccess`): only me, everybody, or chosen people; never by an admin, never by a run, never to a
+guest. The agent's owner changes it, starts it, holds its secrets and its run logs; the machine's owner holds the folder,
+the plan limits and the right to stop a run. One SQL condition, `usesMachine`, answers whether somebody may use a machine,
+at the making, at every start and again in the transaction that claims. Closing names whose agents it cuts and waits for
+the same list to be confirmed; they stay, stopped, until their owner moves them or the machine is open again.
+
+**Who may start it.** Only somebody who may use the machine, whatever the agent's own access says: an agent its owner opened
+to everybody would otherwise bring the whole workspace to a computer opened to one person. `readersColumns` loads both
+halves and `admits` asks both, so no door can ask one alone. Where agent and machine have one owner, the agent's access
+decides by itself.
+
+**What it is not.** A fence. A colleague's agent runs as the machine's owner, with their files, git and sign-ins, and could
+read the daemon's own token by a shell. The page says so before it opens, and that is the protection there is. A hand-over
+of a machine empties every colleague's `env` and `args` on it: they were trusted to the former owner.
+
+**Where a mistake would be a hole.** Every place that asked for the machine's owner had to be told which of the two it
+meant: bots, notices, skills, private documents and quick actions mean the agent's owner. `teamcheck.opened.ts` holds the
+two apart.
+
+**Status.** Current.
 
 ## Session lifecycle, questions and attachments
 
@@ -11961,6 +11997,57 @@ version is refused as before. Rows with no resolved id behave as they did.
 
 **Status.** Current. Amends Q2.219 and Q2.281. `daemoncheck.contributions-and-launch.ts`, which also
 reads the installed adapter's `buildConfigOptions`.
+
+### Q2.297 — Which permission mode does a team's run work in?
+
+**Question.** A team run has nobody at its screen. claude was put in Auto (Q2.288), where Claude Code's
+own classifier refuses a command without asking, so nobody can answer; codex stayed in `agent`,
+sandboxed with the network off.
+
+**Measured**, 2026-12-29, on the owner's stand: `pnpm install` in five worktrees of pull requests was
+refused with "Undermining Oversight".
+
+**Decision** (the owner's). **A team run always has full access, and there is no setting for it.**
+claude is put in `bypassPermissions` and codex in `agent-full-access` (`FULL_ACCESS_MODES`), by the
+mode the agent itself offers, over ACP and never by a flag, routed claude included. It is set before
+anybody listens, again on a resume and in `restoreConfig` (which skips a remembered mode), so a
+conversation opened before this gets it too, and before a turn where the agent left it by itself.
+Where the mode is not offered (claude leaves it out under root) or setting it is refused, the run goes
+on as before and does not fail. The agent builder's conversation (`draftOnly`) and every conversation
+outside a team keep what they had. The other harnesses are unchanged: the runner answers their requests
+with allow.
+
+**What it costs.** Nothing but the agent's own judgement stands between a run and this account's files,
+keys and network, a run over a stranger's pull request included.
+
+**Status.** Current. Amends Q2.288. `daemoncheck.after-the-turn-and-config.ts`, which also reads the
+installed adapters for the two mode names.
+
+### Q2.298 — How many runs does a machine take at once, and which goes first?
+
+**Decision.** Four until its owner says otherwise, 1 to 50, kept by the daemon (`runsAtOnce`) and used at once: lowering
+stops nothing and takes nothing until there is room. The server offers no more than the machine says it has room for.
+Among the work of tasks the more urgent goes first and what has waited over an hour goes before all; chats and answers to
+people keep their places.
+
+**Why.** Four was written into the daemon, and a server with sixty cores and a laptop want different numbers. Order of
+coming alone left an urgent task behind a night's worth of small ones; urgency alone would leave a small one behind for ever.
+
+**Status.** Current. `teamcheck.prices.ts`, `daemoncheck.restart-and-resume.ts`.
+
+### Q2.299 — What did a run cost when its program names no price?
+
+**Decision.** An estimate from the vendors' published prices (`packages/protocol/src/prices.ts`: each row with its address and
+the day it was read), made when it is shown and never stored, always with `about`. A run with one model that is not in the
+table has no price. Sums say how much of them is estimated.
+
+**Measured**, 2027-01-02, on forty finished claude runs of the owner's stand, which name their own cost: the table gives
+66.35 dollars where claude said 68.62. What is missing is its writes to the one-hour cache, which cost more.
+
+**Traps.** Some programs count cached tokens inside the input, and an estimate would count them twice. A plan may cost nothing
+more than it costs, so the hint says these are list prices.
+
+**Status.** Current. `teamcheck.prices.ts`.
 
 ## The web client
 
@@ -27757,7 +27844,7 @@ every mount. Accounts are added and removed from other webviews while this one
 lives, and a list kept from launch would offer a switch to one that is gone. The
 panel unmounts on every close, so the fold is shut on every open (`TaskPanel`'s
 finished band is the precedent) and is **not persisted**: `localStorage` stays empty
-after a sign-in, which `docs/NATIVE.md` step 3 checks by hand. [⚠ reversed the next
+after a sign-in, which `legacy/native/NATIVE.md` step 3 checks by hand. [⚠ reversed the next
 day, the owner's call on the first build (2026-09-24): the fold stays open until it
 is closed, as Telegram's does — `reemoat.accountsOpen`, read on every mount (every
 account's window is a page of its own on one data store, so no module copy), kept
@@ -32376,8 +32463,8 @@ switched it on, and All leads otherwise.
 
 #### Q3.725 — What does a task's page look like, and who does a task?
 
-**Question.** Point three of the same answer: copy the look of a ticket in Jira,
-Multica and the like, with particular attention to the assignee, since it was
+**Question.** Point three of the same answer: copy the look of a ticket in Jira
+and the like, with particular attention to the assignee, since it was
 effectively impossible to choose either the machine or the agent.
 
 **Decision. A task opens as its own page, laid out as a tracker's ticket**
@@ -32405,8 +32492,8 @@ phone, one box of properties in the settings kit's rows: **Status**, **Assignee*
   refused with the reason, since its sessions say those.
 
 **Why not the mockups' conversation-first opening** (Q3.723): the owner asked for a
-ticket, and every conversation is one press from it. **Why not Multica's split of agent
-and runtime**: there an agent is bound to one machine when it is made; here an agent is a
+ticket, and every conversation is one press from it. **Why not split agent
+from runtime**: elsewhere an agent is bound to one machine when it is made; here an agent is a
 harness any machine may offer, so the machine is part of the choice.
 
 **Measured, 2026-10-14**, Chromium against the scratch daemons: Codex chosen for a task
@@ -32550,17 +32637,17 @@ and so is the board's pressed Dispatch button. It is still in no list of convers
 #### Q3.731 — What does a card look like?
 
 **Question.** Points four, five and seven: separate the columns more plainly, drop the
-running animation, give every card one size, and draw the assignee as Multica, Jira and
+running animation, give every card one size, and draw the assignee as Jira and
 Plane do.
 
-**Read, 2026-10-14.** Multica: key and an agent badge on top, the title on two lines, the
+**Read, 2026-10-14.** One agent board: key and an agent badge on top, the title on two lines, the
 assignee's round mark and name at the bottom left, the time at the right; lanes tinted,
 rounded, borderless. Jira: a round avatar at the bottom right, a grey silhouette when
 nobody holds it, grey rounded lanes, agents as hexagons. Plane: one row of pills, an
 outlined people icon for nobody. Linear: the avatar top right, an outlined person for
 nobody.
 
-**Decision.** Multica's layout, the agent tracker among them, at one height (`h-30`):
+**Decision.** That first layout, the agent tracker among them, at one height (`h-30`):
 the project top left and Needs you top right; the title on two lines; at the bottom the
 holder's round mark and name (`HolderAvatar`: a dashed person for nobody, the person's
 initial for You, the harness's mark for an agent), then the machine and the age, its
@@ -33879,6 +33966,38 @@ nothing that matches on it had to move.
 the fields with the snapshot*: they were taken out of it because every listing carries it.
 
 **Status.** Current. `webcheck.elicitation-and-links.ts`, `webcheck.stream-and-http.ts`.
+
+#### Q3.779 — What does a saved view show of itself, and what opens a row's menu?
+
+**Decision.** A saved view draws a line under its head with its conditions (`FilterLine`), each a chip that opens its
+field's values and a cross that takes it off; every other list of tasks says the number in the funnel alone. A right
+press, Shift+F10 or the menu key opens the menu behind the three dots of the row under it, by one listener of the kit
+(`useRowMenus`), so a row that has dots has both and no page writes its own.
+
+**Why.** A view is its conditions, and the number 2 in a funnel does not say which. On a list nobody saved the line was
+taken out as noise, and stays out. The right press had been written per place, and the side panel's views had none.
+
+**Status.** Current. `webcheck.team-display.ts`, `webcheck.team-panel.ts`, `webcheck.team-cardmenu.ts`.
+
+#### Q3.780 — How is a change made in a row or a cell taken back?
+
+**Decision.** `board/undo.ts` keeps the task as it was and as the press left it, and sends back only the fields that still
+stand as the press left them, always with `start: false`: somebody's later change stays, and the notice says so. Cells of
+the table, signs of a row and of a card, the bar of a selection and the task's own properties all go through it.
+
+**Why.** A task has no revision to compare, and putting the whole task back would undo what a colleague did in the eight
+seconds a notice stands.
+
+**Status.** Current. `webcheck.team-undo.ts`.
+
+#### Q3.781 — Where is a file read that somebody attached?
+
+**Decision.** In place: text, code, Markdown, tables and PDF open over the page in the viewer pictures have. The server
+sends every textual kind as `text/plain` with `nosniff` and a `sandbox` policy, so a page somebody attached is read as its
+source and never run. A PDF is drawn by the browser itself in a frame whose address is a blob re-typed `application/pdf`; that
+frame has no `sandbox`, because with one Chromium and WebKit both draw nothing.
+
+**Status.** Current. `teamcheck.files.ts`, `webcheck.browser.ts`.
 
 ## Deployment, packaging and code layout
 
@@ -35956,7 +36075,7 @@ settings screen of every instance, forks included.
 
 ⚠ **Publishing builds is separate work and has an ordering constraint.** The
 updater keypair must be generated **before** the first public build, or that build
-can never be updated in place by a later one that has it — `docs/NATIVE.md`
+can never be updated in place by a later one that has it — `legacy/native/NATIVE.md`
 carries it. Signing and notarization are the rest.
 
 **Status.** Current. The page draws the download where an address is configured
@@ -36043,7 +36162,7 @@ A build can change what is confirmed; it cannot change what is skipped.
 every other assertion in that file.
 
 **Rejected: a literal in the source.** It is one deployment's address in every
-fork's binary, which `docs/NATIVE.md` already refuses for the update endpoint on
+fork's binary, which `legacy/native/NATIVE.md` already refuses for the update endpoint on
 the same grounds — *where the software comes from* and *which fleet it joins* are
 two questions.
 
@@ -36120,7 +36239,7 @@ declared at the root so npm installs them flat.
 
 **Question.** The app is a **client** and a **daemon host** in one binary — a Node
 runtime and a copy of `src/`, about 200 MB unpacked. Windows cannot stop a bundled
-daemon cleanly (Q4.116's neighbours; `docs/NATIVE.md`'s *What runs where*), a phone
+daemon cleanly (Q4.116's neighbours; `legacy/native/NATIVE.md`'s *What runs where*), a phone
 cannot run one at all, and on Linux `deploy/install.sh` already puts one under
 systemd. So: which builds carry it, how is that written down, and what does a tag
 do with the result?
@@ -36151,7 +36270,7 @@ Linux still reaches a daemon `install.sh` put there. What a client gives up is
 there is refused — a daemon runs on Linux and most of the fleet is Linux. What is
 not in the *bundle* is a second copy of one, on the platform where the ordinary
 way to get a daemon is the shell installer. It also sidesteps the bundle-layout
-measurement `docs/NATIVE.md` still carries, and saying so is better than letting
+measurement `legacy/native/NATIVE.md` still carries, and saying so is better than letting
 that read as a coincidence.
 
 **What a tag does: a fifth verb, `app`.** One matrix leg per target; it stages the
@@ -36653,7 +36772,7 @@ small steps and worked as a target.
 between rules that load together were kept in the most specific one. `packages/native`'s
 comments went from 367K characters (62%) to 55K (19%), the code proven identical by
 stripping comments from both versions. Measurements that had lived only in
-`native-packaging.md` moved to `docs/NATIVE.md`.
+`native-packaging.md` moved to `legacy/native/NATIVE.md`.
 
 **The rest of the cost is not in the repository.** The same transcripts put 28–51% of a
 task in the model's own retained reasoning (about 1.6× per step after the move from Opus 5
@@ -36717,42 +36836,38 @@ Not measured on a machine that ran out of memory: this is systemd's documented b
 
 **Status.** Current.
 
-### Q4.134 — How long may a code comment be, and where does it stand?
+### Q4.134 — May code hold a comment?
 
-**Rule.** Two lines of text at most, beside the code it guards and not at the head of the file. The why, with its
-measurements, is an entry here, which the comment cites. `docscheck` fails on a longer block in any source, script,
-stylesheet, workflow, Dockerfile, unit template or plist. The two `.env.example` files are outside it, being instructions a
-person edits by, and so is `gradlew`, which carries its licence.
+**Rule.** No. `docscheck` parses every source, test and script and fails on any comment, and on one in a stylesheet, a
+schema, a workflow, a Dockerfile, a unit template or an ignore file. Left are lines a program reads (a shebang, a
+`shellcheck` directive, an action's version beside its commit) and files a person sets the product up by: the two
+`.env.example` and `deploy/docker/team.yml`. `legacy/` and `patches/` are outside it.
 
-**Question.** The owner, 2026-12-23: many people advise leaving comments out of code written for an AI, as tokens spent on
-what it can read for itself. Is that so?
+**Question.** The owner, 2026-12-31: forbid every comment in the code but those a person needs in a config file.
 
-**What was found.** Half of it. A comment that retells the code is worth nothing; one that holds a fact the code cannot is
-sometimes the only thing standing between an agent and the wrong edit.
+**What stood before.** From 2026-12-23, two lines of text at most, beside the code. The owner had asked whether comments cost
+an agent more than they give, and the answer then was half: *Comment Bench* (Caio Pizzol, May 2026; three runs an arm) kept a
+rule that lived only in a comment 3 times of 3 with it and 0 of 3 without, and in one long session here comments were 3.9% of
+everything an agent read.
 
-- *Comment Bench* (Caio Pizzol, May 2026; one agent, one task, three runs an arm, so small): a rule that lived only in a
-  comment was kept 3 times of 3 with the comment beside the edit, and 0 of 3 with none, with a paraphrase of the code, with a
-  stale one, and with the same words at the head of the file. Where the code already held the rule, comments changed nothing.
-- *Code Comments as an Alignment Surface* (NeurIPS 2026 workshop, abstract only): taking the comments out of SWE-bench
-  Verified helped one model and hurt another.
-- arXiv 2601.23059 (small fine-tuned models, one method at a time): comments that match the code helped them fix bugs, and
-  comments written from the buggy version did not.
-- Anthropic replaced Claude Code's "default to writing no comments" with "match the surrounding code" for its newer models,
-  as a rule that was over-constraining them (24 July 2026).
+**What changed it.**
+- Agents write a comment to excuse a workaround instead of mending the cause, and the next one builds on it. The team of
+  another coding agent bans them for that (Lauren Tan, 2026: 65,824 down to 1,227).
+- A line in a guide does not hold them back; repositories that hold the rule fail the build on it.
+- 168,000 lines taken out of a WordPress plugin changed nothing in 12 runs, while taking its written conventions away cost 2.6
+  points of 23 (reported October 2026, one author). So what matters is that the rule is written, not that it is beside the line.
 
-**Here.** In one long session comments were 14% of the code an agent read and 3.9% of everything in it; Q4.130 measured about
-5% on other tasks. That is the ceiling on what removing every one could save. Of 60 drawn at random about five said nothing.
+**How it was done.** About 14,700 comments went by a script that parses the file, and the compiled code of all 1,299 sources
+was compared before and after: the same everywhere. Before that the 1,675 that forbade something were read one by one: most
+said what the code or a check already says, and the rest are one line each in `.claude/rules/`, which an agent is given when it
+opens a file they cover.
 
-**What changed.** 272 blocks ran past two lines, most of them in the workflows, the Dockerfile, the compose file and the
-Android project, which the September cut had not reached. All were shortened: 135K characters in 87 files, the code proven
-identical by stripping the comments from both versions. What only a comment recorded moved to Q4.135 and Q4.136.
+**The price.** A rule in `.claude/rules/` is not beside the line, and one that was misjudged is only in the history before this
+change. An edit that breaks one is answered with a check, never with the comment put back.
 
-**Rejected.** Removing comments altogether, for the first finding. A limit on a line's width: the check counts lines, so one
-very long line would pass, and nothing here has needed more.
+**Status.** Current; replaces the two-line rule.
 
-**Status.** Current.
-
-### Q4.135 — What do the workflow files depend on that they cannot say in two lines?
+### Q4.135 — What do the workflow files depend on that they cannot say?
 
 **Question.** `check.yml` and `release.yml` were seven tenths comment. These are the reasons that stood nowhere else.
 
@@ -36790,9 +36905,23 @@ very long line would pass, and nothing here has needed more.
   answer the first and `!cancelled()` the second.
 - Android is a job and not a matrix leg because a matrix cannot scope a secret to one entry.
 
+**The scan.** `scan.yml` reads a pull request and installs, builds and runs nothing of it.
+- It is not in `check.yml` because a release waits for `check`, and an advisory published overnight against a package nobody
+  touched is no reason to refuse a tag.
+- GitHub's default CodeQL setup is one press, but it leaves out pull requests from forks, and those are what it is wanted for.
+  From a fork `security-events` is read-only, and the upload is taken all the same: seen in the logs of other public
+  repositories on 2026-12-30.
+- CodeQL and zizmor write alerts and are green when they find something; the check GitHub adds beside them is red only for what
+  the pull request itself brings. So the findings that were there before do not stand in a contributor's way.
+- Every workflow names its actions by commit, since a tag can be moved by whoever takes the action over, and no checkout leaves
+  its token in the folder. No job that a tag starts restores a cache a pull request could have filled, so `gitfloor` compiles git each time.
+- CodeQL leaves out `legacy/` and the check scripts, which put broken addresses and half-escaped text together on purpose: 30 of
+  its 47 findings stood there. The programs beside them, `daemon.ts` and `client.ts`, are read.
+- Dependency review cannot leave a folder out, so the one advisory that reaches only `legacy/native` is allowed by its number.
+
 **Status.** Current.
 
-### Q4.136 — What do the build files depend on that they cannot say in two lines?
+### Q4.136 — What do the build files depend on that they cannot say?
 
 **The macOS signatures.** The bundled Node runtime has five exceptions to the hardened runtime, read off nodejs.org's own
 signed build and not chosen: V8 writes and then runs machine code (allow-jit, allow-unsigned-executable-memory,
@@ -36822,6 +36951,39 @@ without the usage key a connect to a private address fails with "no route to hos
 child, which would take the stop signal through code that is not ours; the install path and the run path are one string because
 pnpm writes it into its shims; and the state directory is made in the image, 0700 and owned by the service's user, because the
 store's own chmod fails silently and the signing key lives there.
+
+**Status.** Current.
+
+### Q4.137 — Why are the checks slow and often red, and what was done instead of having fewer?
+
+**Question.** The owner, 2026-12-30: the tests are long, bulky and often fail on GitHub; is there nothing simpler, now that
+scanners read every pull request?
+
+**Measured**, on the 80 runs of `check` that ended between 2026-10-01 and 2026-12-30.
+- 28 were red at some attempt, and 18 of those because GitHub gave no macOS runner in fifteen minutes. Those jobs left with
+  the apps. A check itself failed in 3, each time the same one, and it was right: a run whose agent had died was told as the
+  agent's own error.
+- One job took 16 to 19 minutes: `teamcheck` 484 s, `daemoncheck` 277 s, `identitycheck` 117 s, one after another. Most of it
+  was waiting for real timeouts, not work.
+
+**Decision.** The checks stay, since neither CodeQL nor a linter sees a race or a wrong permission. What changed is how they run.
+- `daemoncheck` and `teamcheck` run as four shares side by side. `scripts/parts.ts` divides them by a rough number of seconds
+  per part, and a part that is not weighed still falls into exactly one share, so none can be left out. Every `daemoncheck`
+  part was run alone first, and passed.
+- `identitycheck` spent 84 s on "a day of wrong codes": the second step's throttle read the real clock while the case moved an
+  injected one, so the day never passed and seven codes were tried, not the 25 the limit allows. The throttle takes the
+  server's clock now, and the case asks for at least 20.
+- A messenger's first wait before it dials again is a test hook, `backoffMs`: four broken connections in a row had cost a
+  minute of doubling.
+- `gitfloor` runs eight parts and not all 44. Every call to git was logged through a wrapper: 27 parts start git, and these
+  eight between them use every subcommand and flag the others do.
+- A branch with a pull request was checked twice, on the push and on the pull request. Pushes are checked on `main`, `team`,
+  `dev` and tags; a release waits for its tag's run.
+- `clicheck` was in `pnpm check` and in no workflow. `deploycheck` compares the two lists now.
+
+**Rejected.** A linter: oxlint was tried on 2026-12-30, found no bug in this code, and the owner had it taken out before the merge.
+Fewer checks: the count is not what costs the minutes. `webcheck`'s assertions that match the source by regex
+are the ones worth replacing, by a few cases in a real browser, and that is a change of its own.
 
 **Status.** Current.
 
@@ -38988,28 +39150,29 @@ every read-only grant on the machine while all five refusals went on passing. Th
 "nothing moved" half is what makes the first a claim about a write that was *refused*
 rather than one that was malformed.
 
-**What is still unswept, stated here because it is larger than what was fixed.**
-`src/server.ts` serves 52 routes. `GET /health` is deliberately ungated —
-unauthenticated liveness — and of the remaining 51, **15** have a scope assertion
-anywhere in this repository, seven of them added by this work. No other driver covers
-any of them: `webcheck`'s 403 pins are about how the *client* draws one. The sharpest
-of the 36 left: `DELETE /sessions/:id/workspace`, the only `machine:admin` route
-outside the plugin family, where a silent downgrade to `write` would let any grant
-that can drive a session destroy somebody's worktree and the uncommitted work in it;
-`PUT /agent-auth/:agent`, which is the same paste as `PUT /systems/:system` for a
-different credential, and the seven `/agent-auth` routes beside it, one of which
-spawns a pty as you and another types into it; `POST
-/sessions/:id/permissions/:permissionId`, which is how an approval is granted, so a
-read-only grant reaching it approves a command on somebody else's behalf; and `GET
-/sessions/:id/stream`, which is a *second* code path for the same question because it
-takes its token from the query string rather than the header, and where a read gate
-failing open leaks a whole transcript. The shape that closes all 36 at once is this
-one widened — one table of `(method, path, scope)` for the whole app, driven with a
-reader, a writer and an admin, asserting a 403 for every token below a route's scope
-and a non-403 for every token at or above it. That would also catch a route added with
-no gate at all, which nothing catches today.
+**What was unswept when this was written.** 15 of the 51 routes behind the gate had a scope
+assertion anywhere in the repository. Among the rest: `DELETE /sessions/:id/workspace`, where a
+silent downgrade to `write` would let any grant that can drive a session destroy somebody's
+worktree; `PUT /agent-auth/:agent`, the same paste as `PUT /systems/:system`; `POST
+/sessions/:id/permissions/:permissionId`, which approves a command on somebody else's behalf;
+and `GET /sessions/:id/stream`, a second code path, since its token comes in the query string.
 
-**Status.** Current for this section; the whole-app sweep is **not built**.
+**The whole app is swept now**, by `scripts/daemoncheck.route-scopes.ts`: one row per route,
+under the one scope that opens it, compared both ways with what the app serves, so a route
+added without a row fails and so does a row whose route is gone. Each of the 102 gated routes
+is asked three times: with no token (`401`), with every scope but its own (`403
+insufficient_scope` naming the scope), and with its own alone (anything but that). Scopes are
+a set, not a ladder, so this is stronger than a reader, a writer and an admin: a gate moved in
+either direction fails. The ids are ones nobody holds and the app is given none of its
+optional parts, so the `403` in place of a `404` or `503` is also the evidence that the gate
+stands before anything a route does. Both sockets are asked by `?token=` too, and the
+transcript's once over a real one.
+
+Proved by mutation, 2026-12-28: each gate changed to another scope, then removed, a route added
+with none, and one put above the sign-in gate, 206 in all, every one caught. It found no route
+with a wrong gate. The sweep above stays: it alone drives writes that would have landed.
+
+**Status.** Current.
 
 #### Q5.114 — Several assertions in `webcheck` did not assert
 
@@ -42030,7 +42193,7 @@ git, which is the git of whatever machine runs them.
   nothing reads the reason.
 - **A version that cannot be read is let through**, and a git that prints the option
   back is refused on that answer (`refuseOldGit`, `tooOldGit`).
-- **`pnpm gitfloor` builds git at the floor from source and runs `daemoncheck` on
+- **`pnpm gitfloor` builds git at the floor from source and runs `daemoncheck` [its git parts since Q4.137] on
   it**, and a CI job runs that. Built rather than taken from an older image so that
   git is the only thing that differs from the `check` job: a container also changes
   who the driver runs as, and it asserts on what a user may not write. The driver
@@ -47091,7 +47254,7 @@ reach `reemoat.db`. Q1.648 and `.claude/rules/e2ee.md` carry the rest.
 
 **Status.** Amended 2026-09-15 — the "no device id" half is superseded by Q1.643;
 the device-key seam is spent (Q7.37). The `SecretStore` interface refusals are
-current. `docs/NATIVE.md` carries what turning on signed updates would take,
+current. `legacy/native/NATIVE.md` carries what turning on signed updates would take,
 including the one step that has to happen before a first public build.
 
 
@@ -47188,7 +47351,7 @@ seam this repository refuses everywhere else.
 measurement no driver here can make. macOS is settled — App Transport Security
 exempts loopback, the entitlement is `com.apple.security.network.client`, the App
 Sandbox is off. Windows (WebView2, Chromium's Private Network Access) and Linux
-(WebKitGTK) are open, and `docs/NATIVE.md` carries them. A platform that refuses
+(WebKitGTK) are open, and `legacy/native/NATIVE.md` carries them. A platform that refuses
 costs nothing visible: `proveLocal` fails and the relay answers.
 
 **Status.** Reversed an earlier decision. Q7.135 is superseded. Where the announcement
@@ -47600,11 +47763,11 @@ scheme for *agent* deep links, which is a different feature from account recover
 **Unmeasured.** Nobody has switched servers on a real machine and watched
 `credential#<old origin>` disappear from the OS keyring. [⚠ Q7.148 reversed the
 erase: a switch keeps that entry now, and `nativecheck` asserts its absence at the
-call site. The hand check is `docs/NATIVE.md`'s step 16, rewritten to match.] The
+call site. The hand check is `legacy/native/NATIVE.md`'s step 16, rewritten to match.] The
 Rust key *shape* is unit-tested and the erase was asserted at the call site, but writing and reading a
 real entry needs an unlocked login keychain, which a non-interactive shell does
 not have — the same limit every other keychain item in `credential.rs` has.
-`docs/NATIVE.md`'s hand checklist is where it happens.
+`legacy/native/NATIVE.md`'s hand checklist is where it happens.
 
 ### Q7.144 — Can Android's user-CA trust be scoped to the control plane?
 
@@ -47767,7 +47930,7 @@ cannot know what a crate offers on a target without asking the compiler.
 aarch64-linux-android` in the drivers. Not built now, and the reason is a cost
 rather than a doubt: it needs the NDK on whatever runs it, and this development
 machine has a Homebrew Rust toolchain with **no `rustup`** — the same fact that
-makes desktop builds arm64-only (`docs/NATIVE.md`). So it would be a check that
+makes desktop builds arm64-only (`legacy/native/NATIVE.md`). So it would be a check that
 is green on one machine and absent on another, which is worse than a stated gap.
 
 ⚠ **And one trap about what counts as evidence, found while checking the fix.**
@@ -48079,7 +48242,7 @@ is a fraction of the agents it runs, and those are per session, not per server.
   `foreign` where its machine is in the list.
 - **`REEMOAT_DAEMON_PAYLOAD` pointing at a checkout older than this** ignores
   `REEMOAT_HOME`, so with the legacy daemon stopped it would enroll
-  `~/.reemoat/reemoat.db` with another server's code. `docs/NATIVE.md` says so.
+  `~/.reemoat/reemoat.db` with another server's code. `legacy/native/NATIVE.md` says so.
 - **A purge with the app running** deletes databases live daemons are using, and
   Windows still has no graceful stop, now once per daemon. Both pre-date this; what
   is new is how ordinary the first is, with an `install.sh` service and the app's
@@ -48257,7 +48420,7 @@ not been measured.
 **The multi-webview arm was measured before it shipped**, against `tauri` 2.11.5,
 `tauri-runtime-wry` 2.11.4 and `wry` 0.55.1 with `unstable` on the macOS target —
 the pair `nativecheck` pins as `MEASURED_TAURI`. The gate was these sixteen checks;
-`docs/NATIVE.md` steps 29–43 walk them by hand:
+`legacy/native/NATIVE.md` steps 29–43 walk them by hand:
 
 1. hide and show are instant, and a hidden page keeps its heap and its sockets;
 2. `visibilitychange` fires and `resume()` runs on show;
@@ -49146,4 +49309,21 @@ are its edges.
 - **`GET /tasks/:id`.** The client reads one task off the listing.
 
 **Status.** Not built.
+
+### Q7.168 — What became of the machine's own board?
+
+**Position.** Removed on 2027-01-02: the team server holds tasks, and a second board on every machine was a second answer
+to who does what. `packages/board`, `src/tasks` and `src/board` are kept unrun in `legacy/board/`, with their checks and
+rules. With them went the tools `task_*` and `board_*`, the config agent, the scope `task:handoff`, `/agent-strip` and the
+page's import of a board's tasks.
+
+**What was written stays.** The tables `tasks`, `task_*`, `board_configs` and `agent_strip` and the files beside them are
+neither read nor dropped; a session made by the board's agent comes back as an ordinary one; `board_proposed` and
+`board_applied` in an old log are read and drawn as any event nobody knows. Dropping them would buy a few kilobytes and
+cost the only copy.
+
+**Not decided.** `/custom-agents` and the model gateway stay, though no page sets them up: routing a harness to another
+vendor's model is still the daemon's to do.
+
+**Status.** Done. `daemoncheck.store-and-worktrees.ts`.
 

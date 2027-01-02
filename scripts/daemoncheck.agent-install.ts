@@ -65,7 +65,6 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
     const runs = runsFor();
     const started = runs.start("kimi");
     check("a start answers a run view", [started.kind, started.kind === "ok" ? started.view.agent : null], ["ok", "kimi"]);
-    // The fail-if-locked flag matters: the script answers a contended run with exit 0, indistinguishable from success.
     check(
       "the script is asked for that harness alone, and told to fail on a held lock",
       [spawns[0]?.args.slice(0, 3), spawns[0]?.args.includes("--refresh-only")],
@@ -85,7 +84,6 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
     spawns[0]?.sink.append("load\nstep: kimi install\n");
     check("and the rest of it does", runs.read(started.kind === "ok" ? started.view.installId : "", 0)?.phase, "install");
 
-    // agents.sh exits 0 on a failed install too, so the verdict comes from the verify probe, never the exit code.
     present = false;
     order.length = 0;
     spawns[0]?.sink.close({ code: 0, signal: null }, "running");
@@ -96,7 +94,6 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
       [failedView?.outcome, failedView?.exit?.code, failedView?.done],
       ["failed", 0, true],
     );
-    // A sequence, not a set: findOnPath caches misses for 30 s, so the caches must drop before the machine is asked.
     check("and the caches were dropped before the machine was asked", order, ["forget:kimi", "verify:kimi"]);
   }
 
@@ -136,8 +133,6 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
   }
 
   {
-    // The TTL runs from the end, unlike LoginRun: a running install is bounded only by the script's own deadline.
-    // read does not sweep, so the private sweep is driven with an explicit clock.
     const runs = runsFor();
     spawns.length = 0;
     const started = runs.start("kimi");
@@ -150,13 +145,11 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
     await new Promise((r) => setTimeout(r, 0));
     clocked.sweep(Date.now());
     check("and a finished one is still readable while it is fresh", runs.read(id, 0) !== null, true);
-    // Negative control: without it both cells above pass over an expiry measured from startedAt.
     clocked.sweep(Date.now() + INSTALL_RETAIN_MS + 1);
     check("while a finished record ages out past the retention", runs.read(id, 0), null);
   }
 
   {
-    // cancel SIGKILLs the process group, and during install or link a vendor installer writes straight into ~/.local/bin.
     const runs = runsFor();
     spawns.length = 0;
     const started = runs.start("claude");
@@ -205,7 +198,6 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
   }
 
   {
-    // Node emits both error and close for a failed spawn, so the sink closes twice and must settle once.
     const gate = new AgentScriptGate();
     const runs = runsFor({ gate });
     spawns.length = 0;
@@ -267,7 +259,6 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
   }
 
   {
-    // agents.sh writes warnings on stderr between stdout chunks, so each stream keeps its own partial-line carry.
     const runs = runsFor();
     spawns.length = 0;
     const started = runs.start("grok");
@@ -286,7 +277,6 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
   }
 
   {
-    // The cap applies after every mutation, the carry flush included: a chunk with no newline sits in the carry until close.
     const runs = runsFor();
     spawns.length = 0;
     const started = runs.start("kimi");
@@ -343,9 +333,11 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
   ];
 
   const rows = await call(without, "GET", "/agents");
-  // An empty list passes every, so the row count is reported first.
   const listed = (rows.body?.agents ?? []) as { installable?: boolean }[];
   report("the listing route answered with rows at all", listed.length > 0, `${String(listed.length)} rows`);
+  const others = (rows.body?.others ?? []) as { id: string; name: string; install: string; proven: string }[];
+  const ids = new Set((rows.body?.agents ?? []).map((one: { id: string }) => one.id));
+  check("the agents this machine has not got are named apart, each with how to get it", [others.length > 0, others.some((one) => ids.has(one.id)), others.every((one) => one.name.length > 0 && one.install.length > 0)], [true, false, true]);
   check(
     "with no install store, no row is installable",
     [rows.status, listed.filter((one) => one.installable !== false).length],
@@ -354,7 +346,6 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
   check("and the route refuses rather than pretending", answered(await call(without, "POST", "/agent-install/kimi")), [503, "install_unsupported"]);
   check("and says so on the listing route too", (await call(without, "GET", "/agent-install")).body?.supported, false);
 
-  // installable is a strict subset of !available: agents.sh repairs only a built-in's CLI missing from PATH and MANAGED_CLI_DIRS.
   {
     const { AgentUnavailableError, resolveAgent } = await import("../src/acp/agents.js");
     const refusalFor = (id: string, machine?: unknown): { message: string; installable: boolean } => {
@@ -391,11 +382,9 @@ process.stdout.write("\ninstalling a harness, because somebody asked for it\n");
   }
 
   check("an unknown harness is refused by name", answered(await call(withInstalls, "POST", "/agent-install/gemini")), [400, "invalid_agent"]);
-  // Writes need machine:admin, as POST /plugins does: an install runs a vendor installer as this uid.
   const driver = tokenWith("u_bob", ["session:read", "session:write"]);
   check("a session grant may not start one", answered(await call(withInstalls, "POST", "/agent-install/kimi", driver)), [403, "insufficient_scope"]);
   check("nor cancel one", answered(await call(withInstalls, "DELETE", "/agent-install/runs/in_x", driver)), [403, "insufficient_scope"]);
-  // The poll carries installer output and no secret, unlike a login transcript.
   const polled = await call(withInstalls, "GET", "/agent-install/runs/in_nope", driver);
   check("while reading one needs only a session grant", answered(polled), [404, "install_not_found"]);
 

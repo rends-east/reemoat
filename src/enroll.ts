@@ -3,18 +3,14 @@ import { jwkToPublicKey } from "./token.js";
 import { describeError } from "./http.js";
 import { weighAnnouncement } from "./keyset.js";
 
-// The only control-plane request, made once; a later key set arrives on the tunnel dial (Q1.659).
-
 export type EnrollErrorCode =
   | "unreachable"
-  /** The OS refused a private-network connect; unlike unreachable, waiting will not help. */
   | "local_network"
   | "timeout"
   | "code_rejected"
   | "bad_response"
   | "no_usable_keys";
 
-/** EHOSTUNREACH to a private address: macOS Local Network Privacy refusing the app's child, not a network fault. */
 function localNetworkBlocked(error: unknown): boolean {
   const cause = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
   if (!(cause instanceof Error)) return false;
@@ -40,7 +36,6 @@ function isPrivateAddress(address: string): boolean {
   return /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6);
 }
 
-/** The errno and message hidden in fetch's cause, which is where a TLS failure is named. */
 function causeOf(error: unknown): string {
   const cause = error instanceof Error ? (error as { cause?: unknown }).cause : undefined;
   if (!(cause instanceof Error)) return "";
@@ -63,30 +58,20 @@ export interface EnrollResult {
   machineId: string;
   issuer: string;
   keys: { kid: string; jwk: unknown }[];
-  /** The only secret enrollment returns, so the relay can identify the daemon; null from an older control plane. */
   tunnelKey: string | null;
-  relayUrl: string | null;
-  /** The key that vouches for later key sets; null from a control plane that has none to name. */
   root: { kid: string; jwk: unknown } | null;
-  /** The statement `keys` was taken from, when one came and verified under `root`. */
   keysetVersion: number | null;
-  /** Start with the device lock on: the owner has not said every device of theirs may see this machine (Q1.665). */
-  deviceLock: boolean;
-  /** False for a machine whose owner has no terminal on it: it then starts without asking about new devices (Q1.668). */
-  deviceApproval: boolean;
 }
 
 export interface EnrollOptions {
   controlPlane: string;
   code: string;
-  /** Sent beside the code so re-enrollment replaces a pinned machine key the dial would refuse; omitted when absent. */
   machineKey?: string;
   timeoutMs?: number;
 }
 
 const DEFAULT_ENROLL_TIMEOUT_MS = 15_000;
 
-/** Stored instead of the code: the same fingerprint skips enrollment, a different one exchanges again. */
 export function codeFingerprint(code: string): string {
   return createHash("sha256").update(code.trim(), "utf8").digest("hex").slice(0, 32);
 }
@@ -110,9 +95,7 @@ export async function enroll(options: EnrollOptions): Promise<EnrollResult> {
       body: JSON.stringify(payload),
       signal: controller.signal,
     });
-    // Inside the timeout: fetch resolves at the headers, and a stalled body must still abort.
     body = await response.json().catch((error: unknown) => {
-      // Rethrow an abort so a stalled body reports timeout, not bad_response.
       if (controller.signal.aborted) throw error;
       return null;
     });
@@ -166,7 +149,6 @@ export function parseEnrollResponse(body: unknown): EnrollResult {
     const kid = record["kid"];
     const jwk = record["jwk"];
     if (typeof kid !== "string" || kid.length === 0) continue;
-    // Parsed now, where an operator is watching, not at the first rejected token months later.
     if (jwkToPublicKey(jwk) === null) continue;
     keys.push({ kid, jwk });
   }
@@ -178,24 +160,9 @@ export function parseEnrollResponse(body: unknown): EnrollResult {
     );
   }
 
-  // Relay fields are optional both ways, so a relay can be introduced without a fleet upgrade.
   const rawTunnelKey = fields["tunnelKey"];
   const tunnelKey = typeof rawTunnelKey === "string" && rawTunnelKey.length > 0 ? rawTunnelKey : null;
 
-  let relayUrl: string | null = null;
-  const relay = fields["relay"];
-  if (typeof relay === "object" && relay !== null && !Array.isArray(relay)) {
-    const url = (relay as Record<string, unknown>)["url"];
-    if (typeof url === "string" && url.length > 0) {
-      try {
-        relayUrl = new URL(url).toString();
-      } catch {
-        throw new EnrollError("bad_response", `the control plane offered a relay at an unparseable URL: ${url}`);
-      }
-    }
-  }
-
-  // Both optional: an older control plane sends neither, and a root with a statement that does not verify under it is still the root.
   const root = readRoot(fields["root"]);
   const keyset = fields["keyset"];
   const weighed = weighAnnouncement(
@@ -208,12 +175,8 @@ export function parseEnrollResponse(body: unknown): EnrollResult {
     issuer,
     keys: [...weighed.next.keys],
     tunnelKey,
-    relayUrl,
     root,
     keysetVersion: weighed.next.keysetVersion,
-    // Only ever turns it on: a server cannot open a machine by leaving this out.
-    deviceLock: fields["deviceLock"] === true,
-    deviceApproval: fields["deviceApproval"] !== false,
   };
 }
 

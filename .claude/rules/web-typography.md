@@ -1,32 +1,14 @@
 ---
 paths:
-  # The stylesheet that *defines* the scale and both families was in no rule's
-  # globs at all, so opening it summoned nothing. That is the gap this file
-  # closes, and it is why `bits.tsx` is claimed here as well as by
-  # `web-shell.md`: the three heading constants live there, and a change to one
-  # of them is a typography change before it is a shell change.
   - packages/web/src/index.css
-  # The judgement-call sites for the cursor ban below: the app's only
-  # `<summary>`, and the two resize separators. A rule scoped away from the file
-  # it governs is the one `docscheck` failure with no symptom.
-  - packages/web/src/ui/AppShell.tsx
+  # The sites the cursor ban below names.
   - packages/web/src/ui/PaneHandle.tsx
-  - packages/web/src/ui/SessionView.tsx
-  - packages/web/src/ui/settings/AgentsPanel.tsx
+  - packages/web/src/ui/ImageViewer.tsx
+  - packages/web/src/team/views/Table.tsx
   - packages/web/src/ui/bits.tsx
   - packages/web/src/paths.ts
-  - packages/web/src/ui/EventList.tsx
-  - packages/web/src/ui/PermissionCard.tsx
   - packages/web/src/ui/DiffView.tsx
   - packages/web/src/ui/Markdown.tsx
-  - packages/web/src/ui/ImportCode.tsx
-  # The background panel is where this release's sharpest mono-vs-prose call is
-  # made — one card title drawn in mono or in sans by the *kind* of work it
-  # names, with mono as the fallback. `tasks.ts` decides every string it draws,
-  # so the two arrive together or the call is read with half its argument
-  # missing.
-  - packages/web/src/ui/TaskPanel.tsx
-  - packages/web/src/tasks.ts
   - packages/web/src/ui/settings/*
   - packages/web/scripts/webcheck.typography.ts
 ---
@@ -42,37 +24,14 @@ substitute is 2–4 MB to a phone. Q3.579.
 > **A machine-written string a person may retype or compare character by character is
 > drawn in mono. A machine-written string that is prose is drawn in sans.**
 
-`DirectoryPicker` states the test: *"that family is here because those are paths, and this
-is a sentence about one there is no path for."*
-
 - **Mono**: paths, ids, keys, a one-time secret, commands, diff bodies, code fences.
 - **Sans**: the agent's replies, refusal text, every sentence *about* a path, and a
   person's own message, drawn verbatim in `pre-wrap` (Q3.646).
 - **Never both for one fact.** Q3.579, Q3.580.
 
-**A session-list row is sans throughout, title and subline: the one deliberate exemption.**
-It is the tightest slot (at 390px the subline shares its width with the age and the overflow
-control), and mono costs about a fifth of the characters. `sessionLabel` answers a typed title
-or `displayCwd`; the subline is the nickname, `AgentMark` (Q3.680) and `MachineLabel`, one gap
-apart, no path (Q3.681). One family, one size. Mono is for a path read *as a path* with room:
-the session header's subtitle, the picker's crumbs, a diff's header, the import sheet.
-
 **A mono run inside a sans line takes the step below it** (mono reads larger at an equal
-size). Every path in mono is `text-2xs`: `DiffView`'s header, the picker's crumbs, and two
-that inherit a `text-2xs` line (the session header's subtitle via `Header`, the import
-sheet's footer). 12px is the floor, so a path is never what the eye lands on first.
-
-**A background task's title changes family by the kind of work, mono as the fallback.** The
-call site's condition is `task.taskType !== "workflow" && task.taskType !== "monitor"`: a
-shell is `font-mono text-2xs`, a workflow or monitor `text-xs font-medium`, and anything a
-later adapter sends lands in mono, the partition by which `tasks.ts` files an unknown
-`taskType` under `Shells` (a shell's title is its command line; a workflow's is the script's
-`meta.name`). The `monitor` arm is a call about the kind, not its strings: it also buckets
-`mcp`, titled by `taskTitle`'s `description`, which nothing here has seen. One ternary at one
-call site. The card uses `break-words`, not `truncate`.
-
-**Everything that names a path goes through `displayCwd` or `pathCrumbs`** (`paths.ts`),
-never a local helper. Q3.580.
+size). A path in mono is `text-2xs` (`DiffView`'s header). 12px is the floor, so a path is never
+what the eye lands on first.
 
 ## The scale
 
@@ -97,11 +56,10 @@ stays. Q3.662.
 
 ## Nothing in this client changes the mouse
 
-No `cursor` declaration and no `cursor-*` utility anywhere in `packages/web/src`, with
-exactly five named exceptions: the separators' `col-resize`, the text caret on the
-conversation header's in-place session name (Q3.665), the pointer over a clickable
-`@name` pill (Q3.682), the closed hand while a card is carried (Q3.728), and the magnifier
-over a picture in the image viewer (Q3.752). The owner's rule: no module changes the mouse from its default
+No `cursor` declaration and no `cursor-*` utility anywhere in `packages/web/src`, except in the
+three files `webcheck` names: the pane separator's `col-resize` (`PaneHandle.tsx`), a table's
+column edge (`team/views/Table.tsx`) and the magnifier over a picture in the image viewer
+(Q3.752). The owner's rule: no module changes the mouse from its default
 (Q3.627). The control answers instead: `.tap`'s 120ms colour transition, `hover:bg-raised` on
 rows, `hover:text-fg` on captions. That a `text-muted hover:text-fg` caption at rest is
 identified by nothing is a cost no driver can see.
@@ -110,7 +68,7 @@ identified by nothing is a cost no driver can see.
   utility in a `.tsx` (Tailwind emits from source text) and `style={{ cursor: … }}` all pass
   a regex on `index.css`. `webcheck` walks the list that takes `.css` too; `srcFiles()` is
   `.ts`/`.tsx` only.
-- **The class spelling may not appear even in a comment**: Tailwind's scanner reads comments
+- **The class spelling may not appear in any text**: Tailwind's scanner reads strings too,
   and all of `packages/web`, `scripts/` included. Describe the value (`col-resize`,
   `pointer`). The utility arm runs over **raw** source in both authored trees; the
   declaration arm is comment-stripped.
@@ -145,41 +103,11 @@ the type.
 `SETTINGS_HEADING` labels no field anywhere, the gate included. Its name is narrower than its
 reach and stays: `docs/DECISIONS.md` cites the symbol and `docscheck` asserts it.
 
-**Extracting a constant does not retire an idiom** (Q5.115). **Three** sites spend it
-outside the constants on purpose, each with a comment closing immediately above it:
-
-- `AgentBuilder`'s `HIDDEN_PROVIDER_HEADING`: `text-faint`, written out rather than
-  `` `${SETTINGS_HEADING} text-faint` ``.
-- `MenuDrawer`'s `DRAWER_HEADING`: `text-faint` at that panel's `px-3`, since `MENU_HEADING`'s
-  `px-2.5` puts the word 2px inboard of its rows.
-- `TaskPanel`'s `FINISHED_HEADING`: `text-faint` on both arms of the finished band, so the
-  fold and its empty form share a tone.
-
-`MachineSection`'s `RETIRE_HEADING` is gone (a `DangerRow`, Q3.686); `webcheck.typography.ts`
-asserts it and a danger-coloured copy absent, and holds the set as a **census**: every file
-spending the idiom with its hit count, differenced against
-`grep -rn 'tracking-wider' packages/web/src` less `ui/bits.tsx` over comment-stripped source. A new site fails as
-found-not-listed, a deleted one as listed-not-found. A census, never a `length === N`.
-
-**The background panel's head is spelled out at `min-h-11`**, not composed from
-`SHEET_HEAD` (56px). `` `${SHEET_HEAD} min-h-11` `` cannot shorten it: two `min-h-*`
-resolve by ascending emission order, so composition only adds. Inverting `SHEET_HEAD` to 44
-and letting `Sheet` compose 56 back is refused: a height would depend on which number is
-larger. 44, not 40: `ICON_BUTTON_SIZE` reaches the floor through a positioned `::after` and
-the `<aside>` is `overflow-hidden`, clipping hit-testing; that `::after` is
-`[@media(pointer:coarse)]:` only, as a pad extends `:hover` too (Q3.634). Q3.629.
-
-**The background panel has three heading treatments, one a constant.** `PanelHeading`
-(`Agents (2)`, `Shells (10)`, …) is `SETTINGS_HEADING`. The panel's own `Background` is
-`text-xs`, asserted as strictly quieter than `SessionTitle`: a nested pop-up, not the
-screen's name. `Phases` is outside the idiom (`text-2xs font-medium text-fg`, no
-`tracking-wider`, no `uppercase`), over a frame. Choosing between the caps constants is a
-colour decision; the dialog title or `Phases` is a different treatment.
+**The idiom is spelled in `ui/bits.tsx` alone** (Q5.115); a new site composes a constant.
 
 **A colour cannot be appended to one of these**: `` `${SETTINGS_HEADING} text-danger` `` is a
 silent no-op, resolved by Tailwind's alphabetical emission, not string order.
-`menuRow(align)` closes the same trap, and `webcheck` sweeps every shared class string for
-it.
+`menuRow(align)` closes the same trap, and `webcheck` sweeps the constants for it.
 
 ## What is checked
 

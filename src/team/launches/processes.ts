@@ -1,0 +1,80 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { closeSync, constants, openSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { createServer } from "node:net";
+
+export const PORTS = 10;
+const LOG_MAX = 8 * 1024 * 1024;
+const LOG_KEPT = 6 * 1024 * 1024;
+
+export function shell(command: string, cwd: string, env: NodeJS.ProcessEnv, log: string): ChildProcess {
+  const out = openSync(log, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, 0o600);
+  try {
+    const child = spawn("sh", ["-c", command], { cwd, env, detached: true, stdio: ["ignore", out, out] });
+    child.on("error", () => {});
+    child.unref();
+    return child;
+  } finally {
+    closeSync(out);
+  }
+}
+
+export function signalGroup(pid: number, signal: NodeJS.Signals): void {
+  if (pid <= 1) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {}
+}
+
+function free(port: number, host: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", (error: NodeJS.ErrnoException) => resolve(error.code === "EADDRNOTAVAIL" || error.code === "EAFNOSUPPORT"));
+    server.listen({ port, host, exclusive: true }, () => server.close(() => resolve(true)));
+  });
+}
+
+export async function freePorts(range: readonly [number, number], taken: readonly number[]): Promise<number | null> {
+  const [low, high] = range;
+  const places = high - low + 2 - PORTS;
+  if (places < 1) return null;
+  const from = Math.floor(Math.random() * places);
+  for (let n = 0; n < Math.min(places, 200); n += 1) {
+    const first = low + ((from + n * PORTS) % places);
+    if (taken.some((one) => Math.abs(one - first) < PORTS)) continue;
+    let all = true;
+    for (let port = first; all && port < first + PORTS; port += 1) {
+      for (const host of ["0.0.0.0", "127.0.0.1", "::1"]) all = all && (await free(port, host));
+    }
+    if (all) return first;
+  }
+  return null;
+}
+
+export async function tail(path: string, bytes: number): Promise<string> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  if (handle === null) return "";
+  try {
+    const { size } = await handle.stat();
+    const held = Buffer.alloc(Math.min(size, bytes));
+    const { bytesRead } = await handle.read(held, 0, held.length, size - held.length);
+    return held.subarray(0, bytesRead).toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function trim(path: string, max = LOG_MAX, kept = LOG_KEPT): Promise<void> {
+  const handle = await open(path, constants.O_RDWR | constants.O_NOFOLLOW).catch(() => null);
+  if (handle === null) return;
+  try {
+    const { size } = await handle.stat();
+    if (size <= max) return;
+    const held = Buffer.alloc(kept);
+    const { bytesRead } = await handle.read(held, 0, kept, size - kept);
+    await handle.truncate(0);
+    await handle.write(held, 0, bytesRead, 0);
+  } finally {
+    await handle.close();
+  }
+}

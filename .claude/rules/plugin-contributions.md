@@ -50,8 +50,8 @@ every read, so a presence test would refuse every installed plugin at the next s
   Switched off is a `503` naming a switch; never existed is a `400`.
 - **Ids are `<pluginId>:<localId>`, applied by the daemon, never written by an author.**
   A built-in has no colon and `plugins.id` is a primary key, so nothing collides, and the
-  shape is recognisable without a registry. `MAX_STRIP_REF_CHARS` is 96: two 32-character
-  halves and a colon is 65, and `PUT /agent-strip` stores it.
+  shape is recognisable without a registry. Two 32-character halves and a
+  colon is 65, the longest id there is.
 - **A provider may only name a harness the same plugin contributes**, or a manifest could
   head a card "Sign in to Claude Code" and, through `nativeModelPrefix`, assert two
   vendors' model lists are the same models (Q3.488).
@@ -73,14 +73,8 @@ every read, so a presence test would refuse every installed plugin at the next s
   no wizard, no status probe, a paste box. Every `AGENT_LOGIN` field is a measurement
   about a CLI, and a manifest status pattern would be an archive's regex on the event
   loop. `executableEnv` is refused, since `resolveLoginBinary` reads it for every agent.
-- **A harness no provider speaks for has its own row under Sign-ins** (`unspokenFor`,
-  pure); that row is where `AgentDetail` draws its `envNames` (saved over
-  `PUT /agent-auth/:agent`) when no system's card does
-  (a system card mounts it only for `system.loginVia !== null`). The test is "no provider
-  speaks for it", not "contributed": every built-in is some system's `loginVia`, so a
-  machine with no plugins draws what it drew before, with no claude-beside-Anthropic
-  double row (`MachineSystemsSection`). `envNames: []` gets no row. The badge says **key
-  saved**, never *signed in*; `loggedIn` is `null` for all of them. Q3.540.
+- **A contributed harness holds a saved key and no sign-in**: `loggedIn` is `null` for all of
+  them, so nothing may say *signed in*. Q3.540.
 - **An uninstall sweeps both credential tables by id prefix; an update sweeps neither.**
   `prune()` names neither table. Prefix, not the manifest's ids: `records.get(id)` is
   `null` for a row this build cannot re-validate while `installed()` asks `records.has`,
@@ -136,16 +130,13 @@ every read, so a presence test would refuse every installed plugin at the next s
   call sites).
 - **A label is never the daemon's `displayName`**, a log line naming the program.
   `harnessName`: this product's table, then the manifest's `label` bounded, then the id.
-- **A failed listing leaves `null`, never `[]`**: `harnessRows` is `agents ?? AGENT_IDS`,
-  and `null` also keeps the address's seed recoverable.
 - **Bound the noun, never filter it.** `noJargon` polices this app's templates, not the
   nouns put into them (`CREDENTIAL_LABELS` already draws "Anthropic API key").
   `boundedName` trims, collapses whitespace, strips C0/C1, bidi and zero-width controls
   (`U+061C`, `U+200B`, `U+2060`, `U+FEFF`, `U+00AD`, which `\s` misses), and cuts at
   `MAX_HARNESS_NAME_CHARS` by character, never through a surrogate pair.
 - **Every sentence naming a harness takes `nameOf`**: `hostable` and `choiceRefusal`
-  default to `agentLabel`, which answers a raw id. `SessionView` cannot be given one, so
-  it does not name the harness.
+  default to `agentLabel`, which answers a raw id.
 - The `http` notice is a fact about a `system ` line, never a harness argv.
 - **A plugin adds a harness and a provider, never an agent.** `standalone` is removed from
   `HarnessContribution`, `AgentAvailability`, `wire.ts` and `startsBare`, which answers
@@ -156,15 +147,9 @@ every read, so a presence test would refuse every installed plugin at the next s
   the client express `hostable`'s fourth arm.
 - `supportingHarnesses` takes the listing, never `AGENT_IDS`. `harnessSubline` falls back
   to the plugin's name.
-- **The builder does not trust `/agent/:m/from/:harness` until the machine confirms it**,
-  but the row it fills does not wait: `harnessRows` falls back to the six built-ins while
-  `GET /agents` is in flight. Q3.528.
 - **A contributed harness reaches stance `no_login`, never `unchecked`**: the daemon sends
   `login: {blocked: "no_flow", …}`; without it `agentStance(true, null, undefined)`
   answers `unchecked`.
-- `stripKey` is safe because `kind` is a fixed two-member set and the key is only joined
-  and compared, never split.
-
 ## The example, and the second repository
 
 - **`rends-east/reemoat-plugin-byo`** (Gemini CLI as a harness, DeepSeek as a provider, no
@@ -191,9 +176,7 @@ every read, so a presence test would refuse every installed plugin at the next s
 
 - **A sign-in wizard.** Seam: `AGENT_LOGIN`'s row shape and `AgentLoginRuns`.
 - **A model catalogue a contributed provider publishes.** `connect-src` is built once at
-  control-plane startup from env, and `relaycheck` asserts it in both instance shapes.
-  `openrouter.ts`'s `OPENROUTER_SYSTEM_ID` is the seam and the only browser-fetched
-  catalogue. The browser fetches nothing a plugin author named.
+  control-plane startup from env, and `identitycheck` asserts it in both instance shapes.
 - **An icon**: `img-src` would have to name the plugin's origin; the monogram is the
   answer.
 - **A binary inside the archive, or from an npm package.** `PATH` only.

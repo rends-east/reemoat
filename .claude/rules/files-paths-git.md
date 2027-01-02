@@ -36,7 +36,7 @@ paths:
 - **A session keeps its newest files**: budgets roll, dropping the oldest already sent;
   an agent's images roll on their own. A dropped file answers 404 `upload_not_found`,
   drawn as *"… is no longer kept."* An untyped upload takes one read off its first bytes,
-  and the web client sends a file's own type over the relay. Q2.247.
+  and the web client sends a file's own type over the team link. Q2.247.
 - **`send_file`** copies any file the agent can read into the upload store as an `f_` row
   and puts `file_sent` in the transcript (`agent-messaging.md`, Q2.252). `probeRealpath`
   carries the errno, so a closed folder is never "missing"; all of `/proc` is refused, by
@@ -84,8 +84,7 @@ paths:
 - **An oversized upload is refused on the header first, and the body is always
   cancelled** — unlink, rmdir, cancel. `Uploads.receive`'s counter is the only
   request-body bound in the system. Cancelling matters most: a stopped reader parks the
-  sender at 256 KiB, and the 8 MiB socket check then closes the machine's whole tunnel.
-  Q5.72, Q5.73.
+  sender. Q5.72, Q5.73.
 - **A downloaded file is never rendered.** The daemon always sends
   `application/octet-stream` (never sniffed), `attachment`, `nosniff`, `no-store`; the
   client re-types the `Blob` before creating an object URL, which inherits the origin
@@ -129,7 +128,8 @@ paths:
   starting it in the checkout itself. A folder that is no repository is never asked,
   and a session that asked for no worktree still starts. Q6.128.
 - **A switch is measured at the floor before it is passed.** `pnpm gitfloor` builds
-  that git from source and runs `daemoncheck` on it, as its own CI job; every other
+  that git from source and runs `daemoncheck`'s git parts on it, as its own CI job (a part
+  that sends git a new switch joins `GIT_PARTS`, Q4.137); every other
   run of every driver is on whatever git the machine has, which is a new one.
 - **Ask git rather than its version where asking is free.** `listWorktrees` asks by NUL
   and falls back by line on git's own refusal, where a path holding a line break is
@@ -181,3 +181,12 @@ nginx's default `client_max_body_size` (1 MB) answers a 413 the daemon never see
   and `prunable` lines are 2.31's.** An older git refuses the first with exit 129 and
   answers the second with exit **0**, the option printed back as the first line.
   Q6.128.
+
+## Easy to undo by accident
+
+- `resolveExistingAsync` in `browse.ts` must `resolve()` before `stallKeyFor`: each spelling of one stalled path would take and leak a probe slot.
+- `git.ts` keeps empty `error` listeners on child stdout and stderr: we SIGKILL mid-write, and an unhandled stream error would crash the daemon.
+- Give the `stalled` map in `stall.ts` no TTL: an entry goes only when its probe settles, or each expiry parks another libuv thread on the dead mount.
+- Do not await `handle.close()` on a path that may sit on a stalled mount (`stall.ts`, `copy` in `uploads.ts`): the caller would hang with it.
+- `MAX_AGENT_IMAGE_BYTES` stays separate from `MAX_UPLOAD_BYTES`: its base64 check runs on the agent's emit path, so a higher upload cap would stall it.
+- In `Uploads.reconcile` only `ENOENT` or `ENOTDIR` may remove a row: on any other error the file is intact and would be swept as an orphan.

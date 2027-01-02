@@ -1,0 +1,184 @@
+.tf {
+  display: flow-root;
+  padding-block: 0.25rem;
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  overflow-wrap: anywhere;
+  font-variant-ligatures: none;
+}
+.tf-press {
+}
+.tf-four {
+  min-height: calc(4 * var(--text-sm--line-height) + 0.5rem);
+}
+.tf-many {
+  min-height: calc(14 * var(--text-sm--line-height) + 0.5rem);
+}
+.tf-hint {
+  color: var(--color-faint);
+}
+.tf .md-read {
+  font-size: inherit;
+  line-height: inherit;
+}
+.tf .te-in .te-scroll {
+  max-height: none;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+.tf .te-in .te-text {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.tf .te-in .te-text p {
+  min-height: var(--text-sm--line-height);
+}
+.tf.tf-four .te-in .te-text {
+  min-height: calc(4 * var(--text-sm--line-height));
+}
+.tf.tf-many .te-in .te-text {
+  min-height: calc(14 * var(--text-sm--line-height));
+}
+.tf .md-read > *,
+.tf .te-in .te-text > *,
+.tf .md-read :is(details, .md-callout, blockquote) > *,
+.tf .te-in .te-text :is(blockquote, .te-toggle-body, .te-callout > div) > * {
+  margin-block: 0;
+}
+.tf .md-read > * + *,
+.tf .te-in .te-text > * + *,
+.tf .md-read :is(details, .md-callout, blockquote) > * + *,
+.tf .te-in .te-text :is(blockquote, .te-toggle-body, .te-callout > div) > * + * {
+  margin-top: 0.5rem;
+}
+.tf :is(.md-read, .te-text) :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: 600;
+  color: inherit;
+}
+.tf .md-read > * + :is(h1, h2, h3, h4, h5, h6),
+.tf .te-in .te-text > * + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 1rem;
+}
+.tf .md-read > :is(h1, h2, h3, h4, h5, h6) + *,
+.tf .te-in .te-text > :is(h1, h2, h3, h4, h5, h6) + * {
+  margin-top: 0.25rem;
+}
+.tf :is(.md-read, .te-text) ul {
+  margin-left: 0;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.tf :is(.md-read, .te-text) ol {
+  margin-left: 0;
+  padding-left: 0;
+}
+.tf .md-read li {
+  padding-left: 0;
+}
+.tf .md-read ol > li {
+  padding-left: 1.5rem;
+}
+.tf :is(.md-read, .te-text) li + li,
+.tf .md-read li > :is(ul, ol),
+.tf .md-read li > * + p,
+.tf .te-text li > * + * {
+  margin-block: 0.25rem 0;
+}
+.tf .md-read li > p {
+  margin: 0;
+}
+.tf .md-read li.task-list-item {
+  position: relative;
+  margin-left: -1.25rem;
+  padding-left: 1.375rem;
+  list-style: none;
+}
+.tf .md-read li.task-list-item input[type="checkbox"],
+.tf .te-text .te-box input {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: 0;
+}
+.tf .md-read li.task-list-item input[type="checkbox"] {
+  position: absolute;
+  left: 0;
+  top: calc((var(--text-sm--line-height) - 0.875rem) / 2);
+}
+.tf .te-text li.te-task {
+  gap: 0.5rem;
+}
+.tf .te-text .te-box {
+  width: 0.875rem;
+  height: var(--text-sm--line-height);
+}
+.tf .te-make {
+  display: none;
+}
+.tf :is(.md-read, .te-text) blockquote {
+  border-left: 2px solid var(--color-edge-strong);
+  padding-left: 0.75rem;
+  color: var(--color-muted);
+}
+.tf :is(.md-read, .te-text) hr {
+  margin-block: 0.75rem;
+  border: 0;
+  border-top: 1px solid var(--color-edge);
+}
+.tf .md-read code:not(pre code),
+.tf .te-text code:not(pre code) {
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+  font-size: var(--text-xs);
+}
+.tf .te-text .te-code > pre {
+  border: 1px solid var(--color-edge);
+  border-radius: 0.5rem;
+  padding: calc(2.25rem + 1px + 0.625rem) 0.625rem 0.625rem;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+.tf .te-text .te-graph:not(.te-within):not(.te-blank) > pre {
+  padding: 0;
+  border: 0;
+}
+.tf .te-text table {
+  table-layout: auto;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+.tf .te-text :is(th, td) {
+  border: 0;
+  padding: 0.375rem 0.5rem;
+}
+.tf .te-text td {
+  border-top: 1px solid var(--color-edge);
+}
+.tf .te-text :is(th, td) p {
+  min-height: 0;
+}
+.tf .md-read > div:has(> table) {
+  margin-block: 0.5rem 0;
+}
+.tf .te-mention,
+.tf .te-mention > span,
+.tf .te-mention a[data-mention-kind] {
+  padding: 0;
+  background: none;
+  font-weight: 600;
+}
+.tf .md-callout > .md-callout-head + *,
+.tf .te-callout-head + div {
+  margin-top: 0;
+}
+.tf .md-callout > .md-callout-head,
+.tf .te-callout > .te-callout-head,
+.tf .te-code .te-lang,
+.tf .te-wrong,
+.tf .te-upload {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}

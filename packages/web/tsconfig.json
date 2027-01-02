@@ -9,7 +9,7 @@
   //
   // `types: []` is load-bearing. With `@types/node` present, `setInterval` returns
   // `NodeJS.Timeout` rather than `number` and `process` becomes an available
-  // global in code that ships to a phone. Neither is wanted. `vite.config.ts` is
+  // global in code that ships to a phone. Neither is wanted. `vite.team.config.ts` is
   // outside `include` for the same reason — it is the one file here that is not
   // browser code, and Vite type-checks nothing at build time anyway.
   "compilerOptions": {

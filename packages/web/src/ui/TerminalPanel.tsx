@@ -16,18 +16,11 @@ import { terminalTheme } from "./terminalLook";
 import { terminalPane } from "./terminalWidth";
 import { toast } from "./Toast";
 
-/** Docked width from md, on its own custom property; it shares the background panel's gutter side, never at once (Q3.757). */
 export const TERMINAL_PANEL_WIDTH = "md:w-[var(--term-fit)]";
-/** The width plus the right inset, as TASK_PANEL_GUTTER's. */
 export const TERMINAL_PANEL_GUTTER = "md:pr-[calc(var(--term-fit)+0.75rem)]";
 
-/**
- * The side terminal on one run, opened only from its card's terminal button: a sheet below md, docked right from md, a
- * `menu` layer as the background panel is, which it replaces rather than stacks beside.
- */
 export function TerminalPanel({ runId, onClose }: { runId: string | null; onClose: () => void }): ReactNode {
   const open = runId !== null;
-  // The run being left stays drawn through the exit.
   const last = useRef<string | null>(runId);
   if (runId !== null) last.current = runId;
   const shownRun = runId ?? last.current;
@@ -75,7 +68,6 @@ export function TerminalPanel({ runId, onClose }: { runId: string | null; onClos
 
 const GRABBER_BELOW_MD = "absolute top-1 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-edge-strong md:hidden";
 
-// The background panel's head, spelled out at the same 44px.
 const PANEL_HEAD = "relative flex min-h-11 shrink-0 touch-none items-center gap-2 border-b border-edge px-4 sm:px-5";
 
 type Phase = "loading" | "live" | "gone" | "failed";
@@ -130,9 +122,7 @@ function TerminalBody({
         const refit = (): void => {
           try {
             fit.fit();
-          } catch {
-            // A panel mid-exit has no size to fit; the next observation does.
-          }
+          } catch {}
         };
         const observer = new ResizeObserver(refit);
         observer.observe(node);
@@ -163,7 +153,6 @@ function TerminalBody({
         });
         refit();
         term.focus();
-        // The terminal takes every key, Escape included: the shell's shortcuts and its blur must not see one (keyboard.ts).
         const keep = (event: KeyboardEvent): void => event.stopPropagation();
         node.addEventListener("keydown", keep);
         teardown = () => {
@@ -182,8 +171,6 @@ function TerminalBody({
       disposed = true;
       teardown();
     };
-    // One terminal per run: `access` changes with every event, the socket and the terminal do not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId]);
 
   const stop = (): void => {
@@ -211,7 +198,6 @@ function TerminalBody({
       {phase === "failed" ? (
         <p className="px-4 py-4 text-2xs text-faint">The terminal could not be loaded.</p>
       ) : (
-        // text-xs and font-mono are read off this node for the terminal's own type, so it follows the scale under a finger too.
         <div ref={host} className="min-h-0 flex-1 bg-surface px-2 py-2 font-mono text-xs" />
       )}
     </>

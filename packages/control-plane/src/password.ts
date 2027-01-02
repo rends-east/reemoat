@@ -7,7 +7,6 @@ import {
 } from "node:crypto";
 import { promisify } from "node:util";
 
-// Typed by hand: promisify infers the three-argument overload, which drops options and with them maxmem.
 const scrypt = promisify(scryptCallback) as (
   password: string,
   salt: Buffer,
@@ -26,27 +25,21 @@ export const CURRENT_PARAMS: ScryptParams = { N: 32768, r: 8, p: 1 };
 const DK_LENGTH = 32;
 const SALT_BYTES = 16;
 
-// Explicit: at N=2^15, r=8 scrypt needs exactly Node's 32 MiB default and OpenSSL refuses it.
 const MAX_MEM = 128 * 1024 * 1024;
 
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 256;
 
-/** Which side of the credential gate a hash is for. Required with no default, so a new route cannot silently land in the floodable lane. */
 export type HashLane = "public" | "authenticated";
 
-// Bounded by memory (32 MiB per hash), and far below UV_THREADPOOL_SIZE because serveStatic shares that pool.
 const MAX_CONCURRENT = 4;
 
-// Unauthenticated callers get at most half the slots, so a password change still runs during a login spray.
 const MAX_CONCURRENT_PUBLIC = 2;
 
-// Past this the answer is 503, never an unbounded queue; per lane, so a spray cannot fill the authenticated list.
 const MAX_QUEUED = 32;
 
 const MAX_QUEUED_PUBLIC = 16;
 
-/** Raised when the queue is full. Handlers answer `503 overloaded`. */
 export class PasswordBusyError extends Error {
   constructor() {
     super("too many password verifications in flight");
@@ -80,14 +73,12 @@ async function acquire(lane: HashLane): Promise<void> {
   }
   const queue = queueOf(lane);
   if (queue.length >= (lane === "public" ? MAX_QUEUED_PUBLIC : MAX_QUEUED)) throw new PasswordBusyError();
-  // release takes the slot on the waiter's behalf before resolving, so a fresh caller cannot slip past hasRoom in between.
   await new Promise<void>((resolve) => queue.push(resolve));
 }
 
 function release(lane: HashLane): void {
   active -= 1;
   if (lane === "public") activePublic -= 1;
-  // Authenticated waiters first, unconditionally: a fair queue would hand every freed slot to the sprayer.
   if (wake("authenticated")) return;
   wake("public");
 }
@@ -110,7 +101,6 @@ async function withSlot<T>(lane: HashLane, run: () => Promise<T>): Promise<T> {
   }
 }
 
-// Self-describing: verification uses the parameters the row was written with, so raising N re-hashes people as they sign in.
 function encode(params: ScryptParams, salt: Buffer, dk: Buffer): string {
   return [
     "scrypt",
@@ -128,7 +118,6 @@ interface Decoded {
   dk: Buffer;
 }
 
-/** `null` for anything this module did not write. A corrupt row is a refusal, never a throw. */
 function decode(stored: string): Decoded | null {
   const parts = stored.split("$");
   if (parts.length !== 6) return null;
@@ -138,7 +127,6 @@ function decode(stored: string): Decoded | null {
   const p = Number(parts[3]);
   if (!Number.isInteger(N) || !Number.isInteger(r) || !Number.isInteger(p)) return null;
   if (N < 2 || r < 1 || p < 1) return null;
-  // A row naming parameters over MAX_MEM cannot be checked; refused here because scrypt would throw.
   if (128 * N * r > MAX_MEM) return null;
   const salt = Buffer.from(parts[4] ?? "", "base64url");
   const dk = Buffer.from(parts[5] ?? "", "base64url");
@@ -146,12 +134,10 @@ function decode(stored: string): Decoded | null {
   return { params: { N, r, p }, salt, dk };
 }
 
-/** NFKC and never trim: a trailing space is part of a password. Applied at set and at verify time alike. */
 export function normalizePassword(raw: string): string {
   return raw.normalize("NFKC");
 }
 
-/** `null` when acceptable, otherwise the sentence to put in the 400. */
 export function checkPasswordPolicy(raw: unknown, userName: string): string | null {
   if (typeof raw !== "string") return "password must be a string";
   const password = normalizePassword(raw);
@@ -180,7 +166,6 @@ export async function hashPassword(plain: string, lane: HashLane): Promise<strin
 
 export interface VerifyResult {
   ok: boolean;
-  /** The stored row used parameters we no longer write. Re-hash after a success. */
   needsRehash: boolean;
 }
 
@@ -193,7 +178,6 @@ export async function verifyPassword(plain: string, stored: string, lane: HashLa
     scrypt(password, decoded.salt, decoded.dk.length, { ...decoded.params, maxmem: MAX_MEM }),
   );
 
-  // timingSafeEqual throws on a length mismatch, and a corrupt row must not crash a request.
   const ok = dk.length === decoded.dk.length && timingSafeEqual(dk, decoded.dk);
   const needsRehash =
     decoded.params.N !== CURRENT_PARAMS.N ||
@@ -202,8 +186,6 @@ export async function verifyPassword(plain: string, stored: string, lane: HashLa
   return { ok, needsRehash };
 }
 
-// Unknown names, missing rows and disabled accounts verify against this in the same lane, so timing is no user oracle.
-// scryptSync only here: it runs once at module load, before any listener exists.
 const DECOY_HASH = ((): string => {
   const salt = randomBytes(SALT_BYTES);
   const dk = scryptSync(randomBytes(32).toString("hex"), salt, DK_LENGTH, {

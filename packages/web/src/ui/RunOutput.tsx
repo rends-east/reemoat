@@ -2,18 +2,15 @@ import { Square, SquareTerminal, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorText } from "../http";
 import { exitFailed, exitSays, type RunEnd, type RunPhase, type RunRecord } from "../runs";
-import { screenText } from "@reemoat/protocol";
+import { screenText, withoutTail } from "@reemoat/protocol";
 import { Icon, IconButton, Spinner } from "./bits";
 import type { RunAccess } from "./runContext";
 import { toast } from "./Toast";
 
-/** What the card keeps of a live run's raw output, from its end; the terminal is where all of it is read. */
 const HELD_CHARS = 256 * 1024;
 
-/** Output reaches the screen at most this often: a command printing fast would otherwise draw per chunk. */
 const DRAW_EVERY_MS = 100;
 
-/** The card under a run block: its output in a bordered box, the side terminal one press away (Q3.757). */
 export function RunOutput({
   access,
   record,
@@ -26,16 +23,13 @@ export function RunOutput({
   const live = useLiveOutput(access, record, phase);
   const end: RunEnd | null = record.exit ?? live.end;
   const ended = end !== null;
-  // The logged tail is the daemon's word on how the output ended; the socket's copy wins only where it holds more of the same.
   const tail = record.exit?.tail ?? null;
   const raw = tail === null || (live.raw.length > tail.length && live.raw.endsWith(tail)) ? live.raw : tail;
-  // Memoised: the card re-renders with every event the conversation takes, and the text can be a quarter of a megabyte.
-  const shown = useMemo(() => screenText(raw).replace(/\n+$/, ""), [raw]);
+  const shown = useMemo(() => withoutTail(screenText(raw), "\n"), [raw]);
   const [stopping, setStopping] = useState(false);
 
   const box = useRef<HTMLPreElement | null>(null);
   const pinned = useRef(true);
-  // Follows the bottom while the reader is at it, as a terminal does; a reader who scrolled up keeps their place.
   useLayoutEffect(() => {
     const element = box.current;
     if (element !== null && pinned.current) element.scrollTop = element.scrollHeight;
@@ -51,7 +45,7 @@ export function RunOutput({
 
   const running = phase === "live" && !ended;
   return (
-    <div className="mt-1.5 mb-2 rounded-lg border border-edge">
+    <div className="mt-1.5 mb-2 rounded-lg bg-(--well,var(--color-plate))">
       <div className="flex items-start">
         <pre
           ref={box}
@@ -59,7 +53,7 @@ export function RunOutput({
             const element = event.currentTarget;
             pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 4;
           }}
-          className="max-h-52 min-w-0 flex-1 overflow-auto px-2.5 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
+          className="max-h-52 min-w-0 flex-1 overflow-auto px-bar-2.5 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
         >
           {shown.length > 0 ? shown : <span className="text-faint">{running ? "No output yet" : "No output"}</span>}
         </pre>
@@ -87,7 +81,6 @@ export function RunOutput({
 
 function RunStatus({ phase, end, reached }: { phase: RunPhase; end: RunEnd | null; reached: boolean }): ReactNode {
   if (end !== null) {
-    // A failure is said in words with the transcript's `X`, never in a colour (web-transcript.md).
     return exitFailed(end) ? (
       <span className="flex items-center gap-1 text-fg/85">
         <Icon as={X} size={11} className="text-fg" />
@@ -107,7 +100,6 @@ function RunStatus({ phase, end, reached }: { phase: RunPhase; end: RunEnd | nul
   );
 }
 
-/** A live run's output over its attach socket, from the oldest byte the daemon still holds; nothing for one that ended and logged its tail. */
 function useLiveOutput(
   access: RunAccess,
   record: RunRecord,
@@ -116,7 +108,6 @@ function useLiveOutput(
   const [raw, setRaw] = useState("");
   const [end, setEnd] = useState<RunEnd | null>(null);
   const [reached, setReached] = useState(true);
-  // An exit the log logged with its tail needs no socket; one the daemon answered without a tail is read from its ring.
   const wanted = access.admin && (phase === "live" || (phase === "ended" && record.exit?.tail == null));
   const { runId } = record;
 
@@ -147,15 +138,12 @@ function useLiveOutput(
       state: (state) => setReached(state !== "gone"),
     });
     return () => {
-      // The exit event can land inside the draw window and end the socket; what it held is still drawn.
       if (timer !== null) {
         clearTimeout(timer);
         setRaw(held);
       }
       attach?.close();
     };
-    // `access` is new whenever a run event lands; the socket belongs to the run, not to that identity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runId, wanted]);
 
   return { raw, end, reached };

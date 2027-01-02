@@ -1,0 +1,117 @@
+.sc-doc-trail,
+.sc-doc-talk {
+  font-size: 14px;
+}
+.sc-doc-crumb {
+  display: grid;
+}
+.sc-doc-crumb > span {
+  grid-area: 1 / 1;
+}
+.sc-doc-trail .sc-doc-crumb {
+  font-weight: 600;
+}
+.sc-doc-saved {
+  justify-items: end;
+  min-width: 56px;
+}
+.sc-doc-talk {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--color-fill);
+}
+.sc-doc-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+}
+.sc-doc-title .sc-typed {
+  height: 40px;
+  font-size: 30px;
+  line-height: 40px;
+}
+.sc-doc-title .sc-caret {
+  top: 5px;
+  height: 30px;
+}
+.sc-doc-heading {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.sc-doc-step {
+  font-size: 17px;
+}
+.sc-doc-side {
+  position: absolute;
+  border-left: 1px solid var(--color-edge);
+}
+.sc-doc-tab {
+  position: absolute;
+  gap: 4px;
+}
+.sc-doc-count {
+  font-weight: 400;
+}
+.sc-doc-face {
+  position: absolute;
+  left: 10px;
+  top: 7px;
+  display: flex;
+}
+.sc-doc-run {
+  font-size: 13px;
+}
+.sc-doc-mention {
+  color: var(--color-brand);
+  font-weight: 600;
+}
+.sc-doc-caret {
+  width: 1.5px;
+  height: 20px;
+  background: var(--sc-caret);
+  opacity: 0;
+}
+.sc-doc-send {
+  position: absolute;
+  right: 7px;
+  top: 7px;
+  display: flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--color-faint);
+}
+.sc-doc-send > svg {
+  position: relative;
+}
+.sc-doc-ready {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--color-fill);
+  opacity: 0;
+}
+.sc-doc-dock {
+  position: absolute;
+  display: flex;
+  height: 44px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 22px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+}
+.sc-world .sc-doc-dock > span {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+}

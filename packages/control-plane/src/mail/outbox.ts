@@ -13,40 +13,32 @@ import {
   type SmtpDialer,
 } from "./smtp.js";
 
-// Delivery is off the request path, one message at a time under hard budgets: DNS shares the libuv pool with scrypt,
-// and a mail outage must never become a sign-in outage.
+export type MailKind = "register" | "register_notice" | "reset" | "invite" | "verify" | "email_changed" | "test" | "workspace_invite" | "security_notice";
 
-export type MailKind = "register" | "register_notice" | "reset" | "invite" | "verify" | "email_changed" | "test";
-
-/** One message at a time, fleet-wide. A hung server costs exactly one socket. */
 const CONCURRENCY = 1;
 
-/** Above SMTP_TIMEOUTS.total so a slow send is never claimed twice; finite so a row a dead pump held recovers. */
 const LEASE_MS = 120_000;
 
-/** Bounds deliver itself: a deliver that never settles would leave the pump's running flag set for the life of the process. */
 const DELIVER_WATCHDOG_MS = SMTP_TIMEOUTS.total + 15_000;
 
 const MAX_ATTEMPTS = 8;
 const BASE_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 60 * 60 * 1000;
 
-/** Past this, enqueue refuses (the route answers 503) rather than letting the queue grow through an outage. */
 export const MAX_OUTBOX_PENDING = 500;
 
-/** Kinds a caller can produce on demand; reset and invite are left out so recovery stays reachable. */
 const CALLER_DRIVEN: ReadonlySet<MailKind> = new Set<MailKind>([
   "register",
   "register_notice",
   "verify",
   "email_changed",
   "test",
+  "workspace_invite",
+  "security_notice",
 ]);
 
-/** Caps the caller-driven kinds, so filling the queue with them cannot lock anybody out of a password reset. */
 export const MAX_OUTBOX_CALLER_DRIVEN = 400;
 
-/** Advisory: /v1/forgot asks before minting burns the previous reset link, and enqueueMail re-checks. */
 export function mailAccepts(db: DatabaseSync, kind: MailKind, now = Date.now()): boolean {
   if (pendingCount(db, now) >= MAX_OUTBOX_PENDING) return false;
   if (!CALLER_DRIVEN.has(kind)) return true;
@@ -60,10 +52,8 @@ export function mailAccepts(db: DatabaseSync, kind: MailKind, now = Date.now()):
   return Number(row?.["n"] ?? 0) < MAX_OUTBOX_CALLER_DRIVEN;
 }
 
-/** Terminal rows are kept this long so "did it go out" stays answerable. */
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Set-based and claim-free, so it runs even on a pump that cannot dial. */
 export function expireStaleMail(db: DatabaseSync, now = Date.now()): number {
   const changed = db
     .prepare(
@@ -83,7 +73,6 @@ export interface EnqueueArgs {
   subject: string;
   text: string;
   html: string;
-  /** Past this the row fails without dialling: the expiry of the token the message carries. */
   notAfter: number;
 }
 
@@ -98,13 +87,11 @@ export interface OutboxRow {
 }
 
 export interface MailSender {
-  /** Returns the row id, or `null` when the queue is full. */
   enqueue(args: EnqueueArgs, now?: number): string | null;
   wake(): void;
   paused?(): boolean;
 }
 
-/** Counts and the latest failure, for an admin banner; where one message went is still cpctl admin mail. */
 export interface MailDeliveryHealth {
   pending: number;
   failed: number;
@@ -145,7 +132,6 @@ export function pendingCount(db: DatabaseSync, now = Date.now()): number {
   return Number(row?.["n"] ?? 0);
 }
 
-/** The stored body holds the one-time link: a live credential until recordMailSent clears it, bounded by not_after on failure. */
 export function enqueueMail(db: DatabaseSync, args: EnqueueArgs, now = Date.now()): string | null {
   if (!mailAccepts(db, args.kind, now)) return null;
 
@@ -168,15 +154,12 @@ function readStored(body: string): { text: string; html: string } {
       const record = parsed as Record<string, unknown>;
       return { text: String(record["text"] ?? ""), html: String(record["html"] ?? "") };
     }
-  } catch {
-    // An unparseable body is sent as plain text: the link is in the text.
-  }
+  } catch {}
   return { text: body, html: body };
 }
 
 export const NOTICE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
-/** At most one sign-up notice per address per day, asked of the outbox so the bound survives a restart. */
 export function sentRecently(
   db: DatabaseSync,
   toFolded: string,
@@ -190,8 +173,7 @@ export function sentRecently(
   return row !== undefined;
 }
 
-/** Conditional UPDATE, so two pumps on one volume never send one message twice; the lease in next_at lets a crashed send recover. */
-export function claimNextMail(db: DatabaseSync, now = Date.now(), leaseMs = LEASE_MS): OutboxRow | null {
+export function claimNextMail(db: DatabaseSync, now = Date.now()): OutboxRow | null {
   const candidate = db
     .prepare(
       "SELECT id FROM mail_outbox WHERE sent_at IS NULL AND failed_at IS NULL AND next_at <= ? " +
@@ -206,7 +188,7 @@ export function claimNextMail(db: DatabaseSync, now = Date.now(), leaseMs = LEAS
       "UPDATE mail_outbox SET attempts = attempts + 1, next_at = ? " +
         "WHERE id = ? AND sent_at IS NULL AND failed_at IS NULL AND next_at <= ?",
     )
-    .run(now + leaseMs, id, now);
+    .run(now + LEASE_MS, id, now);
   if (Number(claimed.changes) !== 1) return null;
 
   const row = db
@@ -224,7 +206,6 @@ export function claimNextMail(db: DatabaseSync, now = Date.now(), leaseMs = LEAS
   };
 }
 
-/** One statement, so no row is ever both sent and still carrying a working link. */
 export function recordMailSent(db: DatabaseSync, id: string, now = Date.now()): void {
   db.prepare("UPDATE mail_outbox SET sent_at = ?, body = NULL, last_error = NULL WHERE id = ?").run(now, id);
 }
@@ -242,12 +223,9 @@ export function recordMailFailure(
   random: () => number = Math.random,
 ): void {
   const smtp = error instanceof SmtpError ? error : null;
-  // Sanitized whole: TLS and socket text is not a server reply, and reaches the admin banner just the same.
   const text = sanitizeReply(smtp === null ? describe(error) : `${smtp.step}: ${smtp.message}`);
-  // A permanent (5xx) refusal is not retried.
   const giveUp = row.attempts >= MAX_ATTEMPTS || smtp?.permanent === true;
   if (giveUp) {
-    // Clear the body here too: a failed row is never claimed again and would keep its one-time link until pruned.
     db.prepare("UPDATE mail_outbox SET failed_at = ?, last_error = ?, body = NULL WHERE id = ?").run(
       now,
       text,
@@ -266,7 +244,6 @@ export function pruneMailOutbox(db: DatabaseSync, now = Date.now()): number {
   const changed = db
     .prepare("DELETE FROM mail_outbox WHERE (sent_at IS NOT NULL OR failed_at IS NOT NULL) AND created_at < ?")
     .run(now - RETENTION_MS);
-  // Second arm: rows never claimed or failed are removed a retention period after not_after.
   const stalled = db
     .prepare(
       "DELETE FROM mail_outbox WHERE sent_at IS NULL AND failed_at IS NULL AND not_after < ?",
@@ -304,7 +281,6 @@ export function startMailPump(options: PumpOptions): MailPump {
   let pausedUntil = 0;
 
   const timer = setInterval(() => void drain(), tickMs);
-  // unref'd: an idle mail queue must not keep the process alive.
   timer.unref?.();
 
   async function drain(): Promise<void> {
@@ -316,7 +292,6 @@ export function startMailPump(options: PumpOptions): MailPump {
         if (stopped) return;
         if (at < pausedUntil) return;
 
-        // Expiry runs before the configuration check, so rows orphaned by a cleared setting still expire.
         expireStaleMail(db, at);
 
         const config = mailConfig(db);
@@ -409,7 +384,6 @@ export function startMailPump(options: PumpOptions): MailPump {
     );
   }
 
-  // Deferred a tick, so the POST /v1/forgot branch that mails costs the handler the same as the one that does not.
   const kick = (): void => {
     setImmediate(() => void drain());
   };

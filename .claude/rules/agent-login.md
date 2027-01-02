@@ -5,8 +5,6 @@ paths:
   - packages/web/src/ui/login.ts
   - packages/web/src/ui/agentCard.ts
   - packages/web/src/ui/settings/AgentsPanel.tsx
-  - packages/web/src/ui/settings/MachineSystemsSection.tsx
-  - packages/web/src/ui/settings/SystemsPanel.tsx
   - src/acp/agents.ts
   - src/acp/client.ts
   - src/agentinstall.ts
@@ -14,15 +12,13 @@ paths:
   - src/agentupdate.ts
   - src/transcript.ts
   - packages/web/src/ui/agentInstall.ts
-  - packages/web/src/ui/NewSession.tsx
-  - packages/web/src/ui/settings/MachineAgentsSection.tsx
   - deploy/agents.sh
 ---
 
 ## What a request may name, and what a probe must have seen
 
 - **The login command is a table lookup, never a request field.** No route, body field
-  or header names a program to run, and the daemon is reachable through the relay.
+  or header names a program to run, and the daemon is reachable through the team server.
 - **The login probe runs with the pasted credential in its environment.** A clean
   `false` from `claude auth status` is believed over a pasted token only because the CLI
   has *seen* it; without it a wrong token reports `loggedIn: true` and the first session
@@ -156,9 +152,6 @@ opencode runs with no credential at all, so there is no flow.
   `agentCard.ts` so `webcheck` drives it, and returns **`null`** for `no_login` alone —
   pinned, so "say nothing" never spreads to `unchecked`. `stanceLine` still says nothing
   is missing and what the key box is for. Q3.509.
-- **`NewSession.tsx` calls `agentStance` with `login?.blocked` exactly as the panel
-  does** (asserted as source text); `login` rides both `GET /agents` and
-  `GET /agent-auth`, built once in `loginSupportOf`. Q3.508.
 - **One sentence**: `dividerWord` answers `null` for this stance, there is no per-slot
   caveat, and a card mounted for a system (`keyEnv`) draws that system's key only.
   Q3.513.
@@ -231,3 +224,11 @@ opencode runs with no credential at all, so there is no flow.
 - **The probe parses `claude auth status`'s JSON, not its exit code**, and `available`
   only means "on PATH": a logged-out agent is found out at `502 agent_auth_required`,
   after a worktree exists. Q2.209.
+
+## A harness that would not start has no tile
+
+**`offersTile` (`ui/agentCard.ts`) keeps `not_installed`, `signed_out` and `start_refused` out.**
+`start_refused` is a measurement — the daemon opened a session and the agent declined — because
+`loggedIn` is permanently `null` for a harness with no status probe. Q2.221. **`offersStripTile`
+(`agents.ts`) weighs the refusal unconditionally**; the machine page counts its ready runtimes with
+it (`team/machine/model.ts`). Q3.640.

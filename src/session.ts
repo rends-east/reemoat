@@ -2,13 +2,14 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
+import { Meter, type Totals } from "./spend.js";
 import {
   AcpClient,
   type ElicitationRequest,
   type NotificationListener,
   type SessionHandlers,
 } from "./acp/client.js";
-import { resolvedRow } from "@reemoat/board";
+import { resolvedRow } from "./modelnames.js";
 import type { AsyncTaskEdge, BackgroundTask } from "./acp/asynctasks.js";
 import {
   ASYNC_TASK_UPDATES,
@@ -54,11 +55,13 @@ import {
   type XaiQuestionResponse,
 } from "./acp/xai.js";
 import { askPastOwnTurn, kimiTurnFailure } from "./acp/kimi.js";
+import { readSessionFailure, type SessionFailure } from "./acp/sessionfailure.js";
 import { QUESTION_TOOL_HARNESSES, sessionMetaFor } from "./acp/agents.js";
 import { doorOf } from "./acp/doors.js";
 import { ASK_TOOL_NAME } from "./peers/ask.js";
 import { PEER_SERVER_NAME } from "./peers/envelope.js";
 import { SEND_FILE_TOOL_NAME } from "./peers/files.js";
+import { DRAFT_TOOL_NAME } from "./team/tools.js";
 import type { AgentRouting } from "./acp/systems.js";
 import {
   BUILTIN_CATALOGUE,
@@ -88,11 +91,10 @@ import type {
   SessionEvent,
 } from "./events.js";
 import { LocalRuntime } from "./runtime/local.js";
-import type { AgentHandle, SessionRuntime } from "./runtime/types.js";
+import type { AgentHandle, SessionRuntime, RunLaunch } from "./runtime/types.js";
 import { describeError } from "./http.js";
 
 const AUTH_REQUIRED = -32000;
-// On resume: the agent no longer has the conversation. Matched by code, not message.
 const RESOURCE_NOT_FOUND = -32002;
 const INTERNAL_ERROR = -32603;
 const METHOD_NOT_FOUND = -32601;
@@ -100,28 +102,25 @@ const CANCEL_GRACE_MS = 5_000;
 const CANCEL_SEND_TIMEOUT_MS = 1_000;
 const CANCEL_SETTLE_MS = 1_500;
 const CLOSE_TIMEOUT_MS = 2_000;
-// ACP extension injecting into the running turn; the original session/prompt still resolves exactly once.
 const STEER_METHOD = "_session/steering";
 
-/** Served only by this repository's patch to claude-agent-acp: what claude's effort `default` resolves to (Q6.121). */
 const EFFORT_METHOD = "_reemoat/effort";
 const EFFORT_TIMEOUT_MS = 2_000;
 const AUTO_MODE = "auto";
 
-// Stops one background task without cancelling the turn; `{stopped: false}` means it already finished.
+const DRAFT_MODES: Partial<Record<AgentId, string>> = { codex: "read-only", cursor: "ask", opencode: "plan", kimi: "plan" };
+
+export const FULL_ACCESS_MODES: Partial<Record<AgentId, string>> = { claude: "bypassPermissions", codex: "agent-full-access" };
+
 const ASYNC_TASK_STOP_METHOD = "_session/async_task/stop";
 
 const ASYNC_TASK_STOP_TIMEOUT_MS = 10_000;
-// claude-agent-acp acknowledges a stopped task by its whole name, a shell task's being its command; the transcript says only that one stopped (Q2.257).
 const TASK_STOPPED_PREFIX = "**Task stopped by user:** ";
 const TASK_STOPPED_TEXT = "1 task stopped";
-// A timeout here can duplicate a message if the caller then queues it.
 const STEER_TIMEOUT_MS = 10_000;
 
-/** `started_new_turn` is a failure: that turn has no session/prompt for pump to close. */
 export type SteerOutcome = "injected" | "started_new_turn" | "prompt_required" | "unsupported";
 
-// claude-agent-acp stamps the usage_update after every SDK result with the cycle's origin; the one end a cycle nobody prompted has (Q2.233).
 const CYCLE_ORIGIN_META = "_claude/origin";
 const RESOLVED_MODEL_META = "_reemoat/resolvedModel";
 
@@ -132,36 +131,30 @@ function marksCycleEnd(meta: unknown): boolean {
 }
 
 const NEW_SESSION_TIMEOUT_MS = 15_000;
-// Bounds the launch RPC: unbounded, a wedged agent leaks its process, worktree and session slot.
 const LAUNCH_SESSION_TIMEOUT_MS = 60_000;
 const SET_CONFIG_TIMEOUT_MS = 15_000;
-// The name cap refuses (a clipped name is a broken command); the others truncate.
 const MAX_AGENT_COMMANDS = 256;
 const MAX_COMMAND_NAME_CHARS = 64;
 const MAX_COMMAND_DESCRIPTION_CHARS = 200;
 const MAX_COMMAND_HINT_CHARS = 100;
 
-// Structure is refused, prose is carried whole (no MAX_ELICITATION_TITLE_CHARS clip); MAX_ELICITATION_FORM_BYTES bounds the total.
 const MAX_ELICITATION_FIELDS = 24;
 const MAX_ELICITATION_OPTIONS = 24;
 const MAX_ELICITATION_FORM_BYTES = 32 * 1024;
 const MAX_ELICITATION_VALUE_CHARS = 512;
 
-// `message` is outside the form's byte backstop, so it is clipped here or one preamble stalls the stream.
 export const MAX_ELICITATION_MESSAGE_CHARS = 4 * 1024;
 const MAX_BUFFERED_EVENTS = 2_000;
 const MAX_TOOL_OUTPUT_BYTES = 32 * 1024;
 
 const MAX_IMAGES_PER_UPDATE = 8;
 
-// Refused, never clipped: a MAX_PERMISSION_OPTION_NAME_CHARS clip broke kimi's identity match; {title, options} is weighed as one whole.
 const MAX_PERMISSION_OPTIONS = 24;
 const MAX_PERMISSION_OPTION_ID_CHARS = 256;
 const MAX_PERMISSION_SNAPSHOT_BYTES = 8 * 1024;
 
 const MAX_TOOL_LOCATIONS = 64;
 
-/** Subagent calls remembered for the todo guard; cursor names the call its update is about just after completing it. */
 const MAX_DELEGATED_CALLS = 512;
 const MAX_POSED_CALLS = 64;
 const MAX_TOOL_LOCATION_CHARS = 1_024;
@@ -170,12 +163,10 @@ export interface PendingPermission {
   toolCallId: string | null;
   title: string;
   options: PermissionOptionSummary[];
-  // Often the only copy of the arguments (kimi's tool_call has none); bounded at the registry.
   rawInput: unknown;
   content: unknown;
 }
 
-/** May stay parked indefinitely; `signal` aborts when the request is withdrawn or the connection dies. */
 export type PermissionResolver = (
   request: PendingPermission,
   signal: AbortSignal,
@@ -187,7 +178,6 @@ export interface PendingElicitation {
   form: ElicitationForm;
 }
 
-/** No local fallback: without a resolver the capability is never declared, since a question has no default answer. */
 export type ElicitationResolver = (
   request: PendingElicitation,
   signal: AbortSignal,
@@ -197,39 +187,34 @@ export interface SessionOptions {
   agent: AgentId;
   cwd: string;
   permissions?: PermissionResolver;
-  // Its presence declares the elicitation capability.
   elicitations?: ElicitationResolver | null;
   runtime?: SessionRuntime;
-  // Synchronous: called from the agent's notification handler.
   keepImage?: (mime: string, data: string) => StoredFileRef | null;
   ultracode?: boolean;
-  // A SystemId, never a URL: only acp/systems.ts decides what reaches the wire.
+  draftOnly?: boolean;
+  fullAccess?: boolean;
   system?: SystemId | null;
   model?: string | null;
-  // Passed in, never read from a module (Q2.215). Absent means BUILTIN_CATALOGUE.
   machine?: MachineCatalogue | null;
-  // Called after initialize, once per agent process: /clear reuses the answer.
   mcpServers?: ((capabilities: acp.McpCapabilities, launch: McpLaunch) => acp.McpServer[]) | null;
-  // The registry's own id for this session, the same at every launch: it names a home a door keeps per session.
   sessionKey?: string | null;
+  launch?: RunLaunch | null;
+  requireModel?: boolean;
 }
 
-/** A bearer minted before the spawn and already in the agent's environment under `env`. */
 export interface McpBearer {
   env: string;
   token: string;
 }
 
-/** What one agent process is handed the reemoat server with. */
 export interface McpLaunch {
-  /** null where the harness expands nothing: the header is then the token itself. */
   bearer: McpBearer | null;
-  /** Settles, resolved or rejected, once the process is gone. */
   gone: Promise<void>;
 }
 
 export interface ResumeOptions extends SessionOptions {
   agentSessionId: string;
+  totals?: Totals | null;
 }
 
 export class SessionForgottenError extends Error {
@@ -245,11 +230,17 @@ export class SessionForgottenError extends Error {
   }
 }
 
-/** No fallback: an agent that cannot reach the requested system must not run on its own default. */
 export class SystemRoutingError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SystemRoutingError";
+  }
+}
+
+export class ModelNotPinnedError extends SystemRoutingError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ModelNotPinnedError";
   }
 }
 
@@ -269,55 +260,45 @@ export class Session {
   private unregister: (() => void) | null = null;
   private unsubscribeLogs: (() => void) | null = null;
   private turnActive = false;
-  // Fences a prompt's callbacks: abandonTurn bumps it, so a late settle neither ends a newer turn nor clears turnActive.
   private promptEpoch = 0;
-  /** Whether this turn has carried a word or a call of the agent's: a finished turn that has not is no answer (Q6.133). */
   private spokeThisTurn = false;
+  private readonly notEnding = new WeakSet<SessionEvent>();
   private cancelAsked = false;
   private disposed: Promise<void> | null = null;
   private config: AgentConfig = { modes: null, options: [] };
   private readonly configListeners = new Set<(config: AgentConfig) => void>();
-  // Off for every agent but claude, and for claude once its adapter refuses the request (Q6.121).
   private asksEffort = false;
-  // Per model value, so an update that drops the level can carry it until the adapter answers again.
   private readonly effortByModel = new Map<string, string>();
   private effortAsking = false;
   private effortAgain = false;
   private usage: ContextUsage | null = null;
+  meter = Meter.create();
   private readonly usageListeners = new Set<(usage: ContextUsage) => void>();
   private agentNumbersMessages = false;
   private unnumberedMessages = 0;
-  // Out of band: logging task edges would move lastEventAt and defer the idle sweep.
   private readonly asyncTasks = new Map<string, BackgroundTask>();
   private readonly asyncTaskListeners = new Set<(tasks: readonly BackgroundTask[]) => void>();
   private commandState: AgentCommands = { commands: [], dropped: 0 };
   private readonly commandListeners = new Set<(commands: AgentCommands) => void>();
-  // Latched by the first cycle end: an agent that never marks one is never tracked, so nothing can strand it reading as working (Q2.233).
   private marksCycleEnds = false;
   private unpromptedSinceValue: number | null = null;
   private readonly unpromptedListeners = new Set<(since: number | null) => void>();
-  // grok's requests in flight, by the call id its interaction_resolved names (Q6.113).
   private readonly xaiInFlight = new Map<string, AbortController>();
-  /** cursor's list as its last update left it: a merge names only what changed. In memory, so a new agent starts it empty. */
   private cursorTodos: CursorTodo[] = [];
-  /** Calls a subagent made, whose todo list is its own and must not replace this session's (Q6.6). */
   private readonly delegatedCalls = new Set<string>();
-  /** Calls to this daemon's own ask_question: the card behind one is the consent its permission would ask for (Q2.250). */
   private readonly posedCalls = new Set<string>();
-  /** The newest of them whose card is not drawn yet; the card takes its id, so the transcript folds the call into it. */
   private unclaimedPosedCall: string | null = null;
-  /**
-   * Calls to this daemon's own send_file: the path each named once its arguments arrived, whether the harness itself vouched for
-   * it, and whether it has ended, after which nothing more said about its id is believed (Q2.252, Q2.253).
-   */
   private readonly sentFileCalls = new Map<string, { path: string | null; vouched: boolean; ended: boolean }>();
-  /** Those whose file is not in the transcript yet, oldest first. Its own list: a question card must never take a file's call. */
   private unclaimedSentFileCalls: string[] = [];
 
   private cwd = "";
 
   private sessionMeta: Record<string, unknown> | undefined;
   private mcpServers: acp.McpServer[] = [];
+
+  private draftOnly = false;
+  private fullAccess = false;
+  private readonly draftCalls = new Set<string>();
 
   private constructor(
     readonly agent: AgentId,
@@ -332,7 +313,6 @@ export class Session {
     return this.client.closed;
   }
 
-  /** Runs /clear as a fresh session/new on the same process: forwarded, claude forks to a conversation we never learn of. */
   async clearContext(): Promise<{ previous: string; next: string; abandonedTasks: number }> {
     const previous = this.sessionId;
     const opened = await withDeadline(
@@ -350,17 +330,13 @@ export class Session {
     this.sessionId = next;
     this.unregister = this.client.registerSession(next, this.handlers());
 
-    // Drop the old conversation's tasks after the re-key: their updates are now unroutable, and a stale running row blocks parking for ever.
     const abandonedTasks = [...this.asyncTasks.values()].filter(
       (task) => !isTerminalAsyncTaskState(task.state),
     ).length;
     this.asyncTasks.clear();
     this.announceAsyncTasks();
-    // The old conversation's cycle end is unroutable now too.
     this.setUnprompted(null);
-    // A merge in the new conversation must not land on the old one's list.
     this.cursorTodos = [];
-    // Nor may a call of the old one lend its id to a card in the new.
     this.dropUnclaimedCalls();
     this.posedCalls.clear();
     this.sentFileCalls.clear();
@@ -384,16 +360,17 @@ export class Session {
     return { previous, next, abandonedTasks };
   }
 
-  /** Re-applies only what differs and the new conversation still offers; failures are swallowed. */
   async restoreConfig(wanted: AgentConfig): Promise<void> {
+    const held = await this.holdFullAccess();
     for (const option of wanted.options) {
+      if (held && option.category === "mode") continue;
       const now = this.config.options.find((candidate) => candidate.id === option.id);
       if (now === undefined || now.value === option.value) continue;
       if (now.kind === "select" && !now.choices.some((c) => c.value === option.value)) continue;
       await this.setConfigOption(option.id, option.value).catch(() => {});
     }
     const mode = wanted.modes?.current;
-    if (mode === undefined || this.config.modes === null || this.config.modes.current === mode) return;
+    if (held || mode === undefined || this.config.modes === null || this.config.modes.current === mode) return;
     if (!this.config.modes.available.some((available) => available.id === mode)) return;
     await this.setMode(mode).catch(() => {});
   }
@@ -441,7 +418,6 @@ export class Session {
     return () => this.asyncTaskListeners.delete(listener);
   }
 
-  /** When the agent began working with no prompt of ours in flight, or null (Q2.233). */
   get unpromptedSince(): number | null {
     return this.unpromptedSinceValue;
   }
@@ -451,7 +427,6 @@ export class Session {
     return () => this.unpromptedListeners.delete(listener);
   }
 
-  /** The daemon's own ending, for a cycle whose end never arrived; the agent is told nothing. */
   endUnprompted(): void {
     this.setUnprompted(null);
   }
@@ -460,7 +435,6 @@ export class Session {
     return this.waitUntil(() => this.unpromptedSinceValue === null, timeoutMs);
   }
 
-  // Set on arrival, in onUpdate's order, never from the idle drain: a drain behind the end marker would light it again.
   private noteAgentWork(): void {
     if (this.turnActive || !this.marksCycleEnds || this.unpromptedSinceValue !== null) return;
     this.setUnprompted(Date.now());
@@ -472,9 +446,7 @@ export class Session {
     for (const listener of this.unpromptedListeners) {
       try {
         listener(next);
-      } catch {
-        // Same guard as updateConfig.
-      }
+      } catch {}
     }
   }
 
@@ -486,7 +458,6 @@ export class Session {
     return this.client.acceptsImages();
   }
 
-  /** Whether this launch was handed this daemon's MCP server, so a note may name its tools. */
   get holdsPeerServer(): boolean {
     return this.mcpServers.some((server) => server.name === PEER_SERVER_NAME);
   }
@@ -543,7 +514,6 @@ export class Session {
       await client.close();
       if (isAuthRequired(error)) {
         const message = `${config.displayName} rejected session/new: authentication required.\n${config.authHint}`;
-        // Recorded here and in openResumed only; mid-turn authentication_failed is onAgentUnusable's (Q7.99).
         runtime.noteStartRefusal(options.agent, message, routed);
         throw new Error(message);
       }
@@ -555,23 +525,21 @@ export class Session {
     const session = Session.adopt(options, client, response.sessionId, response, mcpServers);
     try {
       const unpinned = await pinNativeModel(session, options);
-      if (unpinned !== null) throw new SystemRoutingError(unpinned);
+      if (unpinned !== null) throw options.requireModel === true ? new ModelNotPinnedError(unpinned) : new SystemRoutingError(unpinned);
     } catch (error) {
       await session.dispose();
       throw error;
     }
     await session.settleEffort();
-    if (!routed) await session.preferAutoMode();
+    if (!(await session.holdFullAccess()) && !routed && options.draftOnly !== true) await session.preferAutoMode();
     return session;
   }
 
-  /** session/resume where the agent has it; else session/load, whose replay reaches no registered session (Q2.248). */
   static async resume(options: ResumeOptions): Promise<Session> {
     const runtime = options.runtime ?? new LocalRuntime();
     try {
       return await Session.openResumed(options, runtime.clientFileIo);
     } catch (error) {
-      // One retry without fs, only for -32603: kimi cannot resume a plan-mode session with fs declared.
       if (!runtime.clientFileIo || !hasRpcCode(error, INTERNAL_ERROR)) throw error;
       return await Session.openResumed(options, false);
     }
@@ -592,7 +560,6 @@ export class Session {
     const bearer = mcpBearerOf(options, config);
     const client = await launchThroughDoor(options, runtime, config, bearer, pairing, fileIo);
 
-    // Re-applied on every resume: routing lives in the agent process.
     let routed: boolean;
     try {
       routed = await applySystem(client, options, runtime);
@@ -616,8 +583,6 @@ export class Session {
     };
     let response: acp.ResumeSessionResponse | acp.LoadSessionResponse;
     try {
-      // The load replays the whole conversation before it answers, and adopt registers the session only after
-      // the answer, so every replayed frame is dropped by the router as any unregistered id's is (Q2.248).
       response = await withDeadline(
         verb === "resume"
           ? client.agent.request(acp.methods.agent.session.resume, reopen)
@@ -641,8 +606,8 @@ export class Session {
     runtime.forgetStartRefusal(options.agent);
 
     const session = Session.adopt(options, client, options.agentSessionId, response, mcpServers);
+    session.meter = Meter.create(options.agent === "claude", options.totals ?? null);
 
-    // For a native pairing this is the only pin on resume (Q2.215); it demotes rather than refuses (Q2.216).
     let unpinned: string | null;
     try {
       unpinned = await pinNativeModel(session, options);
@@ -650,6 +615,10 @@ export class Session {
       unpinned =
         `${options.agent} would not put this conversation back on ` +
         `${JSON.stringify(options.model ?? "")} (${describeError(error)}).`;
+    }
+    if (unpinned !== null && options.requireModel === true) {
+      await session.dispose();
+      throw new ModelNotPinnedError(unpinned);
     }
     if (unpinned !== null) {
       const current = session.modelOption?.value;
@@ -662,6 +631,7 @@ export class Session {
       });
     }
     await session.settleEffort();
+    await session.holdFullAccess();
     return session;
   }
 
@@ -682,15 +652,15 @@ export class Session {
     );
     session.cwd = options.cwd;
     session.asksEffort = options.agent === "claude";
-    // Kept as sent: /clear opens its new conversation with exactly these.
     session.mcpServers = mcpServers;
     session.sessionMeta = sessionMetaOf(options);
+    session.draftOnly = options.draftOnly === true;
+    session.fullAccess = options.fullAccess === true && !session.draftOnly;
     session.unregister = client.registerSession(sessionId, session.handlers());
     session.unsubscribeLogs = client.onLog((line) => {
       session.queue.push({ type: "agent_log", line });
     });
 
-    // Read both: kimi fills only configOptions.
     session.config = {
       modes: toModes(opened.modes),
       options: toConfigOptions(opened.configOptions),
@@ -708,12 +678,10 @@ export class Session {
     return session;
   }
 
-  /** Answers the agent's refreshed config: setting one knob can change others. */
   async setConfigOption(configId: string, value: string | boolean): Promise<AgentConfig> {
     return this.queueConfig(() => this.sendConfigOption(configId, value));
   }
 
-  // Unqueued: public methods queue and send* must not, or setMode waits on its own slot.
   private async sendConfigOption(configId: string, value: string | boolean): Promise<AgentConfig> {
     const response = await withDeadline(
       this.client.agent.request(
@@ -725,12 +693,10 @@ export class Session {
       SET_CONFIG_TIMEOUT_MS,
       `session/set_config_option (${configId})`,
     );
-    // Asked before the update, so a model change never shows its effort unresolved first.
     this.updateConfig({ options: await this.withResolvedEffort(toConfigOptions(response.configOptions)) });
     return this.config;
   }
 
-  /** claude opens new conversations in Auto unless its settings.json chose another mode; a refusal keeps the agent's (Q2.288). */
   private async preferAutoMode(): Promise<void> {
     const modes = this.config.modes;
     if (this.agent !== "claude" || modes === null || modes.current !== "default") return;
@@ -738,13 +704,11 @@ export class Session {
     await this.setMode(AUTO_MODE).catch(() => {});
   }
 
-  /** For a conversation just opened, before anybody listens: no notification. */
   private async settleEffort(): Promise<void> {
     const options = await this.withResolvedEffort(this.config.options);
     if (options !== this.config.options) this.config = { ...this.config, options };
   }
 
-  /** The same options with claude's effort `default` resolved where it is selected, or the very same array (Q6.121). */
   private async withResolvedEffort(options: AgentConfigOption[]): Promise<AgentConfigOption[]> {
     const carried = this.carryEffort(options);
     const effort = selectedDefaultEffort(carried);
@@ -759,7 +723,6 @@ export class Session {
         `${this.client.config.displayName} reporting its effort`,
       );
     } catch (error) {
-      // An adapter without the patch answers -32601 and is not asked again; a timeout is asked again next change.
       if (hasRpcCode(error, METHOD_NOT_FOUND)) this.asksEffort = false;
       return carried;
     }
@@ -776,7 +739,6 @@ export class Session {
     return carried.map((option) => (option === effort ? { ...option, resolvedDefault: level } : option));
   }
 
-  /** What this model resolved to last time, held over an update that dropped it until the adapter answers again. */
   private carryEffort(options: AgentConfigOption[]): AgentConfigOption[] {
     const effort = selectedDefaultEffort(options);
     const model = modelValueOf(options);
@@ -786,7 +748,6 @@ export class Session {
     return options.map((option) => (option === effort ? { ...option, resolvedDefault: known } : option));
   }
 
-  /** For an update the agent sent by itself: asked in the background, applied only over the options it read. */
   private refreshEffort(): void {
     if (!this.asksEffort) return;
     if (this.effortAsking) {
@@ -806,6 +767,25 @@ export class Session {
         this.effortAsking = false;
       }
     })();
+  }
+
+  private async holdDraftMode(): Promise<void> {
+    await this.holdMode(DRAFT_MODES[this.agent]);
+  }
+
+  private async holdFullAccess(): Promise<boolean> {
+    if (!this.fullAccess) return false;
+    return this.holdMode(FULL_ACCESS_MODES[this.agent]).catch(() => false);
+  }
+
+  private async holdMode(wanted: string | undefined): Promise<boolean> {
+    if (wanted === undefined) return false;
+    const option = this.config.options.find((candidate) => candidate.category === "mode");
+    const offered = option?.kind === "select" ? option.choices.map((one) => one.value) : (this.config.modes?.available.map((one) => one.id) ?? []);
+    const current = option?.kind === "select" ? option.value : this.config.modes?.current;
+    if (!offered.includes(wanted)) return false;
+    if (current !== wanted) await this.setMode(wanted);
+    return true;
   }
 
   async setMode(modeId: string): Promise<AgentConfig> {
@@ -829,10 +809,8 @@ export class Session {
     return this.config;
   }
 
-  // Never rejects, or one refusal kills every later change.
   private configChain: Promise<void> = Promise.resolve();
 
-  // Serialized: options are replaced wholesale, so overlapping responses would corrupt the held state.
   private queueConfig(run: () => Promise<AgentConfig>): Promise<AgentConfig> {
     const result = this.configChain.then(run, run);
     this.configChain = result.then(
@@ -848,7 +826,6 @@ export class Session {
 
     if (change.currentModeId !== undefined) {
       const modeId = change.currentModeId;
-      // Ignored, not clipped: a clipped id selects nothing, and unbounded it stalls the stream.
       if (modeId.length > MAX_CONFIG_ID_CHARS) return;
       if (modes !== null) modes = { ...modes, current: modeId };
       options = options.map((option) =>
@@ -872,9 +849,7 @@ export class Session {
     for (const listener of this.configListeners) {
       try {
         listener(this.config);
-      } catch {
-        // A broken listener must not stop the others or reach the agent's notification handler.
-      }
+      } catch {}
     }
   }
 
@@ -883,13 +858,10 @@ export class Session {
     for (const listener of this.commandListeners) {
       try {
         listener(this.commandState);
-      } catch {
-        // Same guard as updateConfig.
-      }
+      } catch {}
     }
   }
 
-  // An invalid update is dropped whole so the last good reading survives.
   private updateUsage(update: acp.UsageUpdate): void {
     const used = Number(update.used);
     const size = Number(update.size);
@@ -903,16 +875,14 @@ export class Session {
         : null;
 
     this.usage = { used, size: size > 0 ? size : 0, cost };
+    if (cost !== null && cost.currency === "USD" && cost.amount >= 0) this.meter.cost(cost.amount);
     for (const listener of this.usageListeners) {
       try {
         listener(this.usage);
-      } catch {
-        // Same guard as updateConfig.
-      }
+      } catch {}
     }
   }
 
-  // After the agent's first messageId, an unnumbered chunk is its own message with a `~` id (Q3.604).
   private messageIdFor(sent: unknown): string | null {
     const given = typeof sent === "string" ? sent.slice(0, MAX_MESSAGE_ID_CHARS) : "";
     if (given.length > 0) {
@@ -926,7 +896,6 @@ export class Session {
 
   private applyAsyncTaskEdge(edge: AsyncTaskEdge): void {
     if (edge.kind === "spawned") {
-      // Evict a finished row before refusing a running one, or the sweep releases an agent mid-build.
       if (
         !this.asyncTasks.has(edge.asyncTaskId) &&
         this.asyncTasks.size >= MAX_TRACKED_ASYNC_TASKS &&
@@ -934,7 +903,6 @@ export class Session {
       ) {
         return;
       }
-      // A repeat spawn keeps the row's lifecycle and refreshes only its description.
       const known = this.asyncTasks.get(edge.asyncTaskId);
       if (known !== undefined) {
         this.asyncTasks.set(edge.asyncTaskId, {
@@ -991,7 +959,6 @@ export class Session {
       merged.usage = edge.usage ?? held.usage;
     } else {
       merged.state = edge.state;
-      // A terminal relabelling keeps the first end; a return to running clears it.
       merged.endedAt = isTerminalAsyncTaskState(edge.state) ? (held.endedAt ?? Date.now()) : null;
     }
 
@@ -1016,9 +983,7 @@ export class Session {
     for (const listener of this.asyncTaskListeners) {
       try {
         listener(tasks);
-      } catch {
-        // Same guard as updateUsage.
-      }
+      } catch {}
     }
   }
 
@@ -1030,8 +995,17 @@ export class Session {
       throw new Error("a prompt is already in flight for this session");
     }
     this.turnActive = true;
+    if (this.draftOnly) {
+      try {
+        await this.holdDraftMode();
+      } catch (error) {
+        this.turnActive = false;
+        throw error;
+      }
+    }
 
-    // Claim before firing, with no await between, so the idle drain never takes this turn's turn_end.
+    if (this.fullAccess) await this.holdFullAccess();
+
     const claim = this.queue.claimForTurn();
 
     const epoch = (this.promptEpoch += 1);
@@ -1039,6 +1013,7 @@ export class Session {
     const askedAt = Date.now();
     this.spokeThisTurn = false;
     this.cancelAsked = false;
+    this.meter.turnStarted();
     const ask = (): Promise<acp.PromptResponse> =>
       this.client.agent.request(acp.methods.agent.session.prompt, {
         sessionId: this.sessionId,
@@ -1056,17 +1031,22 @@ export class Session {
               : null;
           if (this.promptEpoch !== epoch) return;
           this.flushToolDraft();
-          // The agent runs its input in order, so every cycle begun before this prompt has ended by now.
           this.setUnprompted(null);
           this.dropUnclaimedCalls();
           if (failure !== null) {
+            this.meter.turnLost();
             this.queue.push({ type: "error", message: failure, data: null });
             return;
           }
+          const models = this.meter.turnEnded(response, String(this.modelOption?.value ?? ""), this.agent === "claude" || this.agent === "codex");
+          const typed = readSessionFailure(response._meta);
+          const broke = typed?.severity === "error";
+          if (broke) this.pushFailure(typed);
           this.queue.push({
             type: "turn_end",
-            stopReason: response.stopReason,
+            stopReason: broke ? "agent_error" : response.stopReason,
             usage: response.usage ?? null,
+            ...(models === null ? {} : { models }),
           });
         },
         (error: unknown) => {
@@ -1074,6 +1054,7 @@ export class Session {
           this.flushToolDraft();
           this.setUnprompted(null);
           this.dropUnclaimedCalls();
+          this.meter.turnLost();
           this.queue.push({
             type: "error",
             message: describeTurnError(error),
@@ -1082,42 +1063,35 @@ export class Session {
         },
       )
       .finally(() => {
-        // Fenced: after an abandonment a newer prompt may own turnActive.
         if (this.promptEpoch === epoch) this.turnActive = false;
       });
 
     try {
       for (;;) {
         const event = await this.queue.next(claim);
-        // Displaced by a newer prompt; the release below is identity-checked.
         if (event === null) return;
         yield event;
-        if (event.type === "turn_end" || event.type === "error") return;
+        if (event.type === "turn_end" || (event.type === "error" && !this.notEnding.has(event))) return;
       }
     } finally {
       this.queue.release(claim);
     }
   }
 
-  /** Reads events outside a turn; a starting prompt displaces it. Only ManagedSession attaches one. */
   drainBetweenTurns(onEvent: (event: SessionEvent) => void): void {
     const claim = this.queue.claimForIdle();
     if (claim === null) return;
     void (async () => {
       for (;;) {
         const event = await this.queue.next(claim);
-        // CLOSED answers for ever, so carrying on would spin.
         if (event === null || event === CLOSED) return;
         try {
           onEvent(event);
-        } catch {
-          // Keep the listener: it is this session's only consumer.
-        }
+        } catch {}
       }
     })();
   }
 
-  /** Asks, never forces. Parked permissions must be answered before the turn can end. */
   async cancelTurn(): Promise<void> {
     await this.sendCancel();
   }
@@ -1130,7 +1104,6 @@ export class Session {
     return this.client.supportsSteering();
   }
 
-  /** `promptRequired` is mandatory: an idle steer would start a turn pump cannot close. */
   async steer(text: string, extra: readonly acp.ContentBlock[] = []): Promise<SteerOutcome> {
     if (!this.supportsSteering) return "unsupported";
 
@@ -1163,7 +1136,6 @@ export class Session {
     return "injected";
   }
 
-  /** `false` means the task already finished, never an error. */
   async stopAsyncTask(asyncTaskId: string): Promise<boolean> {
     const answer = await withAbandonableDeadline(
       (options) =>
@@ -1190,12 +1162,12 @@ export class Session {
     );
   }
 
-  /** Ends this daemon's claim of a turn without telling the agent (Q2.42); `cancelled` when a person's Stop is what it ends (Q2.255). */
   abandonTurn(stopReason: "abandoned" | "cancelled" = "abandoned"): boolean {
     if (!this.turnActive) return false;
     this.promptEpoch += 1;
     this.turnActive = false;
     this.flushToolDraft();
+    this.meter.turnLost();
     this.queue.push({ type: "turn_end", stopReason, usage: null });
     return true;
   }
@@ -1206,13 +1178,10 @@ export class Session {
   }
 
   private async doDispose(): Promise<void> {
-    // Bounded: a wedged agent would otherwise park the kill path. Cancel unconditionally, as turnActive clears early.
     try {
       await this.sendCancel();
       if (this.turnActive) await this.waitForTurnToSettle(CANCEL_GRACE_MS);
-    } catch {
-      // The connection may already be gone; the kill path below still runs.
-    }
+    } catch {}
 
     if (this.client.supportsSessionClose()) {
       try {
@@ -1222,15 +1191,12 @@ export class Session {
           }),
           CLOSE_TIMEOUT_MS,
         );
-      } catch {
-        // Best effort — closing stdin ends the session either way.
-      }
+      } catch {}
     }
 
     this.unregister?.();
     this.unsubscribeLogs?.();
     this.flushToolDraft();
-    // CLOSED is the only thing that ends the idle drain, and dispose() memoises.
     try {
       await this.client.close();
     } finally {
@@ -1257,7 +1223,6 @@ export class Session {
     };
   }
 
-  /** Through the doors every agent's requests use, as grok's do (Q6.117); cursor withdraws nothing, so the SDK's signal is all. */
   private async onCursorQuestion(request: CursorQuestionRequest, signal: AbortSignal): Promise<CursorQuestionResponse> {
     if (request.questions.some((one) => one.prompt.length > MAX_ELICITATION_MESSAGE_CHARS)) {
       throw acp.RequestError.invalidParams(
@@ -1270,7 +1235,6 @@ export class Session {
   }
 
   private async onCursorPlan(request: CursorPlanRequest, signal: AbortSignal): Promise<CursorPlanResponse> {
-    // Written onto the call as grok's is: cursor may open the card with no arguments, and the snapshot clamps at 8 KiB.
     this.flushToolDraft();
     this.queue.push({
       type: "tool_call_update",
@@ -1288,10 +1252,6 @@ export class Session {
     return cursorPlanResponse(answer);
   }
 
-  /**
-   * The ask_question call now reaching this daemon's server, once: the one whose permission was just answered, or on codex the
-   * one its MCP request names, since with no approval in front that request can arrive before the call is announced.
-   */
   claimPosedCall(named: string | null = null): string | null {
     if (named !== null && this.agent === "codex") {
       const bound = boundToolCallId(named);
@@ -1303,10 +1263,8 @@ export class Session {
     return claimed;
   }
 
-  /** The send_file call now reaching this daemon's server: the oldest that named this path, else the oldest that named none yet. */
   claimSentFileCall(path: string): string | null {
     const waiting = this.unclaimedSentFileCalls;
-    // Oldest first: two calls naming one path reach the server in the order they were announced, and a turn's end drops the rest.
     let at = waiting.findIndex((id) => this.sentFileCalls.get(id)?.path === path);
     if (at === -1) at = waiting.findIndex((id) => this.sentFileCalls.get(id)?.path === null);
     if (at === -1) return null;
@@ -1314,17 +1272,13 @@ export class Session {
     return claimed ?? null;
   }
 
-  /**
-   * What a harness says its call is. `fromRequest` is the permission request's own toolCall: on grok only that one carries a tag
-   * of grok's own, every announcement before it being `use_tool`'s arguments as the model typed them.
-   */
   private noteOwnCall(toolCallId: string, update: { rawInput?: unknown; _meta?: unknown }, fromRequest = false): void {
     const call = ownToolCall(this.agent, update);
     if (call === null) return;
     const bound = boundToolCallId(toolCallId);
-    // Over: a later update for the id, claude's trailing ones included, says nothing that may revive it.
+    if (call !== "other" && call.tool === DRAFT_TOOL_NAME && call.vouched && (this.agent !== "grok" || fromRequest)) this.draftCalls.add(bound);
+    else if (call === "other" || call.tool !== DRAFT_TOOL_NAME) this.draftCalls.delete(bound);
     if (this.sentFileCalls.get(bound)?.ended === true) return;
-    // The same id now naming something else, any other tool of this server included: what was learned about it no longer holds.
     if (call === "other" || (call.tool !== SEND_FILE_TOOL_NAME && call.tool !== ASK_TOOL_NAME)) {
       this.forgetOwnCall(bound);
       return;
@@ -1347,7 +1301,6 @@ export class Session {
     const path = typeof call.args?.["path"] === "string" ? call.args["path"] : null;
     const known = this.sentFileCalls.get(bound);
     const vouched = call.vouched && (this.agent !== "grok" || fromRequest);
-    // An update refines the arguments; one that carries none must not erase the path an earlier one named.
     this.sentFileCalls.set(bound, { path: path ?? known?.path ?? null, vouched: vouched || known?.vouched === true, ended: false });
     if (known !== undefined) return;
     this.unclaimedSentFileCalls.push(bound);
@@ -1371,7 +1324,6 @@ export class Session {
     this.unclaimedSentFileCalls = this.unclaimedSentFileCalls.filter((id) => id !== toolCallId);
   }
 
-  /** A call that completed or failed: claimable by nothing, vouching for nothing, and remembered only so nothing later revives it. */
   private endOwnCall(toolCallId: string): void {
     if (toolCallId === this.unclaimedPosedCall) this.unclaimedPosedCall = null;
     this.posedCalls.delete(toolCallId);
@@ -1381,7 +1333,6 @@ export class Session {
     this.unclaimedSentFileCalls = this.unclaimedSentFileCalls.filter((id) => id !== toolCallId);
   }
 
-  /** At a turn's end and a /clear: a call announced and never claimed by now will not reach this daemon's server. */
   private dropUnclaimedCalls(): void {
     for (const id of this.unclaimedSentFileCalls) this.sentFileCalls.delete(id);
     this.unclaimedSentFileCalls = [];
@@ -1390,7 +1341,6 @@ export class Session {
 
   private noteDelegatedCall(toolCallId: string): void {
     this.delegatedCalls.add(boundToolCallId(toolCallId));
-    // Only the newest matter: a todo update arrives on the call that just completed.
     if (this.delegatedCalls.size > MAX_DELEGATED_CALLS) {
       const oldest = this.delegatedCalls.values().next().value;
       if (oldest !== undefined) this.delegatedCalls.delete(oldest);
@@ -1405,7 +1355,6 @@ export class Session {
     this.queue.push({ type: "plan", entries: todosAsPlan(this.cursorTodos) });
   }
 
-  /** The path is the only thing cursor says about a generated image, and the card otherwise ends with nothing under it. */
   private onCursorImage(request: CursorImageRequest): void {
     if (request.filePath === null) return;
     this.flushToolDraft();
@@ -1423,9 +1372,7 @@ export class Session {
     });
   }
 
-  /** grok's three requests go through the two doors every agent's do, so parking, the log and the card are theirs (Q2.235). */
   private async onXaiQuestion(request: XaiQuestionRequest, signal: AbortSignal): Promise<XaiQuestionResponse> {
-    // The text is the answer's key, so a question the card would draw cut is refused rather than asked in part.
     if (request.questions.some((one) => one.question.length > MAX_ELICITATION_MESSAGE_CHARS)) {
       throw acp.RequestError.invalidParams(
         {},
@@ -1439,7 +1386,6 @@ export class Session {
   }
 
   private async onXaiPlan(request: XaiPlanRequest, signal: AbortSignal): Promise<XaiPlanResponse> {
-    // grok's call carries no arguments, so the plan is written onto it: the snapshot's 8 KiB clamp would lose a long one.
     this.flushToolDraft();
     this.queue.push({
       type: "tool_call_update",
@@ -1466,7 +1412,6 @@ export class Session {
     return mcpElicitResponse(answer);
   }
 
-  /** The SDK's signal and grok's own settling as one, so the registry's agent_withdrew path hears either. */
   private async withdrawable<T>(
     toolCallId: string | null,
     signal: AbortSignal,
@@ -1477,7 +1422,6 @@ export class Session {
     const forward = (): void => controller.abort();
     if (signal.aborted) controller.abort();
     else signal.addEventListener("abort", forward, { once: true });
-    // Set on arrival and not before: the interaction_resolved closing grok's own permission step for this call comes just ahead of it.
     this.xaiInFlight.set(toolCallId, controller);
     try {
       return await ask(controller.signal);
@@ -1519,10 +1463,8 @@ export class Session {
     );
   }
 
-  // Holds streamed-argument drafts until they stop growing; may suppress less than tail.ts's supersedes, never more.
   private toolDraft: {
     toolCallId: string;
-    // Null, not "": an empty base makes the first block look like an extension.
     block: string | null;
     status: acp.ToolCallStatus | null;
     held: Extract<SessionEvent, { type: "tool_call_update" }> | null;
@@ -1551,14 +1493,10 @@ export class Session {
     return true;
   }
 
-  /** delegatedBy is set for a frame a subagent sent on its own session id; the edge is the router's, not the frame's. */
   private onUpdate(notification: acp.SessionNotification, delegatedBy: string | null = null): void {
     const update = notification.update;
-    // What a subagent did survives and what it said does not, as with claude's (Q6.4); its state is not this session's.
     if (delegatedBy !== null && update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return;
-    // Any other update ends the run, so the held block cannot land after a later event.
     if (update.sessionUpdate !== "tool_call_update") this.flushToolDraft();
-    // Before the switch: these extension updates are not in the SDK's union.
     if (ASYNC_TASK_UPDATES.includes(update.sessionUpdate)) {
       const edge = readAsyncTaskEdge(update);
       if (edge !== null) this.applyAsyncTaskEdge(edge);
@@ -1568,7 +1506,6 @@ export class Session {
       case "agent_message_chunk":
       case "agent_thought_chunk":
       case "user_message_chunk": {
-        // A numbering agent's unnumbered message is its adapter's own notice: no cycle is behind it, so nothing would end it (Q2.256).
         const notice =
           update.sessionUpdate === "agent_message_chunk" &&
           this.agentNumbersMessages &&
@@ -1586,9 +1523,16 @@ export class Session {
         return;
       }
 
+      case "session_info_update": {
+        const failure = readSessionFailure(update._meta);
+        if (failure === null) this.queue.push({ type: "other", sessionUpdate: update.sessionUpdate, raw: update });
+        else if (failure.severity === "warning") this.queue.push({ type: "agent_log", line: failure.title });
+        else this.pushFailure(failure);
+        return;
+      }
+
       case "tool_call": {
         this.spokeThisTurn = true;
-        // toolCallLineage reads the raw id for its self-parent test.
         const toolCallId = boundToolCallId(update.toolCallId);
         const lineage =
           delegatedBy === null
@@ -1596,7 +1540,6 @@ export class Session {
             : { parentToolCallId: delegatedBy === update.toolCallId ? null : delegatedBy, subagent: false };
         if (delegatedBy !== null) this.noteDelegatedCall(update.toolCallId);
         else this.noteOwnCall(update.toolCallId, update);
-        // A subagent's steps are a delegation the foot already counts, not the agent's own cycle.
         if (lineage.parentToolCallId === null) this.noteAgentWork();
         this.queue.push({
           type: "tool_call",
@@ -1615,12 +1558,10 @@ export class Session {
 
       case "tool_call_update": {
         const images: StoredFileRef[] = [];
-        // rawOutput only when the blocks carried nothing, or claude's output appears twice.
         const content =
           toolOutput(update.content, this.keepImage, images) ?? rawToolOutput(update.rawOutput);
         const toolCallId = boundToolCallId(update.toolCallId);
         if (delegatedBy === null) this.noteOwnCall(update.toolCallId, update);
-        // A call that ended without reaching this daemon's server must not lend its id to the next card.
         if (update.status === "completed" || update.status === "failed") this.endOwnCall(toolCallId);
         const event: Extract<SessionEvent, { type: "tool_call_update" }> = {
           type: "tool_call_update",
@@ -1631,7 +1572,6 @@ export class Session {
           rawInput: update.rawInput ?? null,
           content,
           images: images.length === 0 ? null : images,
-          // Only the edge: claude drops `subagent` on a spawn's completing update.
           parentToolCallId:
             delegatedBy !== null && delegatedBy !== update.toolCallId
               ? delegatedBy
@@ -1639,7 +1579,6 @@ export class Session {
           backgrounded: readBackgroundedMarker(update._meta) || launchedInBackground(update),
         };
         if (event.parentToolCallId === null) this.noteAgentWork();
-        // Raw one-block guard: a rendered single string may hide a diff block, which must not be held.
         if (update.content?.length === 1 && this.holdsToolDraft(event)) return;
         this.flushToolDraft();
         this.queue.push(event);
@@ -1673,7 +1612,6 @@ export class Session {
 
       case "usage_update":
         this.updateUsage(update);
-        // Any origin: one cycle runs at a time, so whichever just ended, the agent is between cycles.
         if (marksCycleEnd(update._meta)) {
           this.marksCycleEnds = true;
           this.setUnprompted(null);
@@ -1689,11 +1627,16 @@ export class Session {
     }
   }
 
+  private pushFailure({ id, category, severity, title, actions }: SessionFailure): void {
+    const event: SessionEvent = { type: "error", message: title, data: { data: { sessionFailure: { id, category, severity, actions } } } };
+    this.notEnding.add(event);
+    this.queue.push(event);
+  }
+
   private async onPermission(
     request: acp.RequestPermissionRequest,
     signal: AbortSignal,
   ): Promise<acp.RequestPermissionResponse> {
-    // Refused whole: optionIds round-trip verbatim, and dropping one removes a choice.
     const oversized =
       request.options.length > MAX_PERMISSION_OPTIONS ||
       request.options.some((option) => option.optionId.length > MAX_PERMISSION_OPTION_ID_CHARS);
@@ -1723,14 +1666,16 @@ export class Session {
       null;
 
     this.noteAgentWork();
-    // Answered here and logged as decided, the path a machine with no resolver takes.
     const asked = boundToolCallId(request.toolCall.toolCallId);
     const delegated = this.delegatedCalls.has(asked);
-    // The request names its own call too, and on grok it is the only place grok vouches for it. Never a subagent's.
     if (!delegated) this.noteOwnCall(request.toolCall.toolCallId, request.toolCall, true);
+    if (this.draftOnly) {
+      const own = !delegated && this.draftCalls.has(asked) ? request.options.find((option) => option.kind === "allow_once") : undefined;
+      const pick = own ?? request.options.find((option) => option.kind === "reject_once") ?? request.options.find((option) => option.kind === "reject_always") ?? null;
+      this.queue.push({ type: "permission_request", permissionId: null, toolCallId: asked, title, options, decision: pick?.optionId ?? null });
+      return pick === null ? { outcome: { outcome: "cancelled" } } : { outcome: { outcome: "selected", optionId: pick.optionId } };
+    }
     const file = this.sentFileCalls.get(asked);
-    // Only ever once: allow_always would write a rule into the person's own harness config. claude asks for send_file only past
-    // `allowedTools`, which is its person's own ask rule, and a subagent's call asks its person (Q2.253).
     const own =
       choice?.kind === "allow_once" &&
       !delegated &&
@@ -1751,7 +1696,6 @@ export class Session {
     this.queue.push({
       type: "permission_request",
       permissionId: null,
-      // Bounded as the call's own events are, or the card that stands for it could not fold this row.
       toolCallId: asked,
       title,
       options,
@@ -1765,6 +1709,7 @@ export class Session {
   private async onReadTextFile(
     request: acp.ReadTextFileRequest,
   ): Promise<acp.ReadTextFileResponse> {
+    if (this.draftOnly) throw acp.RequestError.invalidParams("this conversation reads no files");
     const path = request.path;
 
     let content: string;
@@ -1787,6 +1732,7 @@ export class Session {
   private async onWriteTextFile(
     request: acp.WriteTextFileRequest,
   ): Promise<acp.WriteTextFileResponse> {
+    if (this.draftOnly) throw acp.RequestError.invalidParams("this conversation writes no files");
     const path = request.path;
 
     const oldText = await readFile(path, "utf8").catch(() => null);
@@ -1804,7 +1750,6 @@ export class Session {
     return {};
   }
 
-  // First update with diffs wins: claude reports each edit twice with different whitespace.
   private emitDiffs(
     toolCallId: string,
     content: acp.ToolCallContent[] | null | undefined,
@@ -1854,12 +1799,10 @@ const CLOSED: SessionEvent = Object.freeze({
   data: null,
 });
 
-/** By identity, never message: tells this daemon's teardown apart from an agent error. */
 export function isSessionClosed(event: SessionEvent): boolean {
   return event === CLOSED;
 }
 
-// A claim wakes the previous reader with null; a turn is never displaced.
 class EventQueue {
   private readonly buffered: SessionEvent[] = [];
   private waiting: ((event: SessionEvent | null) => void) | null = null;
@@ -1878,7 +1821,6 @@ class EventQueue {
     return this.handover();
   }
 
-  // Identity-checked: a stale release under a live turn pins ManagedSession.turn for ever.
   release(claim: number): void {
     if (claim !== this.reader) return;
     this.turnHolds = false;
@@ -1903,7 +1845,6 @@ class EventQueue {
     this.buffered.push(event);
     if (this.buffered.length <= MAX_BUFFERED_EVENTS) return;
 
-    // Evict agent_log or other first, since a missing text leaves a transcript that reads as complete; with neither buffered, drop the oldest and say so.
     const droppable = this.buffered.findIndex(
       (candidate) => candidate.type === "agent_log" || candidate.type === "other",
     );
@@ -1957,7 +1898,6 @@ function withDeadline<T>(promise: Promise<T>, timeoutMs: number, what: string): 
   return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
 }
 
-// Also sends $/cancel_request; neither pinned adapter observes it on these extensions, so pendingResponses still fills.
 function withAbandonableDeadline<T>(
   send: (options: acp.SendRequestOptions) => Promise<T>,
   timeoutMs: number,
@@ -1984,7 +1924,6 @@ function hasRpcCode(error: unknown, code: number): boolean {
   );
 }
 
-/** Matched on the message: start and resume rewrap auth_required as a plain Error. */
 export function isAuthRequiredMessage(message: string): boolean {
   return /authentication required/i.test(message);
 }
@@ -2002,7 +1941,6 @@ function toLocations(
   }));
 }
 
-// Clipped, not refused: the id identifies the call, and clip is deterministic.
 function boundToolCallId(id: string): string {
   return clip(id, MAX_PARENT_ID_CHARS);
 }
@@ -2012,23 +1950,17 @@ function mcpServersOf(options: SessionOptions, client: AcpClient, bearer: McpBea
   return options.mcpServers?.(capabilities, { bearer, gone: client.closed }) ?? [];
 }
 
-// Minted before the spawn, which is the only moment the agent's environment can be given anything (Q2.236).
 function mcpBearerOf(options: SessionOptions, config: AgentLaunchConfig): McpBearer | null {
   if (options.mcpServers == null || config.mcpBearerEnv === undefined) return null;
   return { env: config.mcpBearerEnv, token: randomBytes(32).toString("base64url") };
 }
 
-/** `vouched` is whether the harness itself, not the model's arguments, says which tool this is. */
 interface OwnToolCall {
   tool: string;
   args: Record<string, unknown> | null;
   vouched: boolean;
 }
 
-/**
- * Which of this daemon's own MCP tools a harness's tool call is, read where that harness was measured to name it (Q6.114,
- * Q2.252) and for that harness alone. `"other"` is a call that says it is something else; `null` says nothing either way.
- */
 function ownToolCall(agent: string, update: { rawInput?: unknown; _meta?: unknown }): OwnToolCall | "other" | null {
   const raw = recordOf(update.rawInput);
   switch (agent) {
@@ -2053,7 +1985,6 @@ function ownToolCall(agent: string, update: { rawInput?: unknown; _meta?: unknow
       return { tool: name.slice(prefix.length), args: raw, vouched: true };
     }
     case "grok": {
-      // use_tool's arguments are the model's own typing; only the `variant` grok adds once it has parsed them vouches for the tool.
       if (raw === null) return null;
       const name = raw["tool_name"];
       const prefix = `${PEER_SERVER_NAME}__`;
@@ -2072,17 +2003,15 @@ function recordOf(value: unknown): Record<string, unknown> | null {
 }
 
 function sessionMetaOf(options: SessionOptions): Record<string, unknown> | undefined {
-  return sessionMetaFor(options.agent, { ultracode: options.ultracode === true, elicitation: options.elicitations != null });
+  return sessionMetaFor(options.agent, { ultracode: options.ultracode === true, elicitation: options.elicitations != null, cwd: options.cwd, ...(options.draftOnly === true ? { draftOnly: true } : {}) });
 }
 
-// Native pairings, and a door set at the spawn. Answers a sentence: start refuses on it, openResumed demotes (Q2.216).
 async function pinNativeModel(session: Session, options: SessionOptions): Promise<string | null> {
   const model = options.model ?? null;
   const system = options.system ?? null;
   if (model === null || model === "") return null;
   const machine = options.machine ?? BUILTIN_CATALOGUE;
   const spec = system === null ? null : machine.system(system);
-  // A sentence, never a throw: openResumed must not strand a conversation (Q2.217).
   if (system !== null && spec === null) {
     return machine.systemState(system) === "disabled"
       ? `This session's provider comes from a plugin that is switched off on this machine.`
@@ -2091,18 +2020,15 @@ async function pinNativeModel(session: Session, options: SessionOptions): Promis
   let wanted: string;
   if (spec !== null && spec.nativeHarness !== options.agent) {
     const door = doorOf(options.agent);
-    // Through providers/set the model is named at the spawn and the agent is asked nothing (Q7.115).
     if (door?.via !== "spawn") return null;
     wanted = door.held(model);
   } else {
-    // The one place a model id is respelled, so a preset stays harness-agnostic; idempotent.
     const prefix = spec?.nativeModelPrefix ?? null;
     wanted = prefix === null || model.startsWith(prefix) ? model : `${prefix}${model}`;
   }
 
   const option = session.modelOption;
   if (option === null) return `${options.agent} offers no choice of model on this machine.`;
-  // Already on the model is done, even outside the published list (Q2.219).
   if (option.value === wanted || resolvedRow(option.choices.filter((one) => one.value === option.value), wanted) !== null) return null;
   const value = option.choices.some((one) => one.value === wanted) ? wanted : resolvedRow(option.choices, wanted);
   if (value === null) {
@@ -2110,14 +2036,12 @@ async function pinNativeModel(session: Session, options: SessionOptions): Promis
     const shown = names.slice(0, MODEL_NAMES_IN_PIN_REFUSAL).join(", ");
     const rest =
       names.length > MODEL_NAMES_IN_PIN_REFUSAL ? `, and ${names.length - MODEL_NAMES_IN_PIN_REFUSAL} more` : "";
-    // The full stop is load-bearing: the resume notice appends a sentence.
     return (
       `${options.agent} has no model called ${JSON.stringify(wanted)}` +
       `${names.length === 0 ? "" : ` — it offers ${shown}${rest}`}.`
     );
   }
   await session.setConfigOption(option.id, value);
-  // Read back: an agent that accepts a pin and stays where it was is on another model (Q6.126).
   const now = session.modelOption?.value;
   if (now !== value) return `${options.agent} was asked for ${JSON.stringify(wanted)} and stayed on ${JSON.stringify(now ?? "")}.`;
   return null;
@@ -2127,7 +2051,6 @@ const MODEL_NAMES_IN_PIN_REFUSAL = 8;
 
 const MAX_ERROR_DETAIL_CHARS = 500;
 
-/** grok answers a failed turn "Internal error" and puts what the endpoint said in data, where nobody reads it (Q6.127). */
 function describeTurnError(error: unknown): string {
   const said = describeError(error);
   if (!(error instanceof acp.RequestError)) return said;
@@ -2139,7 +2062,6 @@ function describeTurnError(error: unknown): string {
   return `${said}: ${line.length <= MAX_ERROR_DETAIL_CHARS ? line : `${line.slice(0, MAX_ERROR_DETAIL_CHARS)}…`}`;
 }
 
-/** The agent process, started through its harness's door where that door is set at the spawn; the grant ends with the process. */
 async function launchThroughDoor(
   options: SessionOptions,
   runtime: SessionRuntime,
@@ -2153,7 +2075,7 @@ async function launchThroughDoor(
   try {
     client = await AcpClient.launch(
       config,
-      await runtime.launch(options.agent, { ...spawnEnvOf(options, bearer), ...door?.env }, pairing, options.cwd),
+      await runtime.launch(options.agent, { ...spawnEnvOf(options, bearer), ...door?.env }, pairing, options.cwd, options.launch),
       {
         fileIo,
         elicitation: options.elicitations != null,
@@ -2168,7 +2090,6 @@ async function launchThroughDoor(
   return client;
 }
 
-/** null where this launch is native, bare, or pointed after the handshake by applySystem. */
 function openSpawnDoor(options: SessionOptions, runtime: SessionRuntime): { env: NodeJS.ProcessEnv; close(): void } | null {
   const system = options.system ?? null;
   const door = doorOf(options.agent);
@@ -2179,7 +2100,6 @@ function openSpawnDoor(options: SessionOptions, runtime: SessionRuntime): { env:
   if (route.kind === "refused") throw new SystemRoutingError(route.why);
   const displayName = machine.system(system)?.displayName ?? system;
   const model = options.model ?? "";
-  // A door names one model or the harness picks its own, which on a home with nothing else in it is none.
   if (model === "") throw new SystemRoutingError(`This session names no ${displayName} model to run.`);
   const missing = runtime.systemMissing(system);
   if (missing !== null) throw new SystemRoutingError(missing);
@@ -2217,7 +2137,6 @@ function spawnEnvOf(options: SessionOptions, bearer: McpBearer | null): NodeJS.P
   return { ...routedModelEnv(options.agent, system, model, options.machine ?? BUILTIN_CATALOGUE), ...held };
 }
 
-// Between handshake and session/new: provider config is process-scoped. Returns whether it routed.
 async function applySystem(
   client: AcpClient,
   options: SessionOptions,
@@ -2234,10 +2153,8 @@ async function applySystem(
         : `This session's provider is no longer on this machine.`,
     );
   }
-  // routedPairing may answer true where this throws, never false where this routes.
   if (spec.nativeHarness === options.agent) return false;
   const door = doorOf(options.agent);
-  // Set at the spawn, by launchThroughDoor: there is nothing to tell the agent.
   if (door?.via === "spawn") return true;
 
   const routing = await client.routing();
@@ -2247,7 +2164,6 @@ async function applySystem(
     throw new SystemRoutingError(`${spec.displayName} cannot be reached from this agent.`);
   }
 
-  // Refused here though the gateway asks again on every request: a start that cannot sign anything is said at the start.
   const missing = runtime.systemMissing(system);
   if (missing !== null) throw new SystemRoutingError(missing);
 
@@ -2264,7 +2180,6 @@ async function applySystem(
         `${spec.displayName} is reached through this machine's model gateway, which is switched off in its configuration.`,
       );
     }
-    // Good for this agent process and no longer, whichever way it ends.
     void client.closed.then(grant.close, grant.close);
     pointing = { baseUrl: grant.origin, headers: door?.via === "providers-set" ? door.grantHeaders(grant.bearer) : {} };
   } else {
@@ -2290,7 +2205,6 @@ function metaParam(meta: Record<string, unknown> | undefined): { _meta?: Record<
   return meta === undefined ? {} : { _meta: meta };
 }
 
-// Ingest bounds on agent_config: round-tripping ids are dropped, prose clipped, MAX_CONFIG_BYTES the backstop.
 const MAX_CONFIG_OPTIONS = 32;
 const MAX_CONFIG_MODES = 32;
 const MAX_CONFIG_CHOICES = 2048;
@@ -2324,7 +2238,6 @@ function fitConfigBytes(options: AgentConfigOption[]): AgentConfigOption[] {
   return out;
 }
 
-// An over-long currentModeId drops the whole state: a clipped id selects nothing.
 function toModes(modes: acp.SessionModeState | null | undefined): AgentModes | null {
   if (modes == null) return null;
   if (modes.currentModeId.length > MAX_CONFIG_ID_CHARS) return null;
@@ -2341,7 +2254,6 @@ function toModes(modes: acp.SessionModeState | null | undefined): AgentModes | n
   };
 }
 
-/** The effort control while its `default` is selected: claude-agent-acp's spelling, read by category (Q6.121). */
 function selectedDefaultEffort(options: readonly AgentConfigOption[]): AgentConfigOption | undefined {
   return options.find((option) => option.category === "thought_level" && option.kind === "select" && option.value === "default");
 }
@@ -2360,7 +2272,6 @@ function toConfigOptions(options: acp.SessionConfigOption[] | null | undefined):
   const bounded: AgentConfigOption[] = [];
   for (const option of options ?? []) {
     if (bounded.length >= MAX_CONFIG_OPTIONS) break;
-    // Dropped, not clipped: both round-trip through sendConfigOption.
     if (option.id.length > MAX_CONFIG_ID_CHARS) continue;
     if (typeof option.currentValue === "string" && option.currentValue.length > MAX_CONFIG_ID_CHARS) continue;
     const all = option.type === "select" ? toChoices(option.options) : [];
@@ -2374,7 +2285,6 @@ function toConfigOptions(options: acp.SessionConfigOption[] | null | undefined):
       value: option.currentValue,
       choices: kept,
     };
-    // headChoices, not slice: the selected choice is often last and must survive.
     bounded.push(
       kept.length > MAX_CONFIG_CHOICES
         ? headChoices(flat, MAX_CONFIG_CHOICES)
@@ -2386,10 +2296,8 @@ function toConfigOptions(options: acp.SessionConfigOption[] | null | undefined):
   return fitConfigBytes(bounded);
 }
 
-// Clipped, not refused: this id never leaves the fleet.
 const MAX_MESSAGE_ID_CHARS = 256;
 
-/** Drops untypeable or duplicate names and counts them; clips prose. */
 export function toCommands(list: acp.AvailableCommand[] | null | undefined): AgentCommands {
   const commands: AgentCommand[] = [];
   const seen = new Set<string>();
@@ -2424,7 +2332,6 @@ export function clipElicitationMessage(message: string): string {
   return clip(message, MAX_ELICITATION_MESSAGE_CHARS);
 }
 
-/** Throws ElicitationRefusedError rather than drop a question; each type arm validates only what it reads. */
 export function toElicitationForm(schema: acp.ElicitationSchema | null | undefined): ElicitationForm {
   const properties = schema?.properties ?? {};
   const required = new Set(Array.isArray(schema?.required) ? schema.required : []);
@@ -2454,7 +2361,6 @@ export function toElicitationForm(schema: acp.ElicitationSchema | null | undefin
   return form;
 }
 
-// Reads only the declared marker, never the key's suffix (Q6.54).
 function customAnswerFor(property: acp.ElicitationPropertySchema): string | null {
   const meta = (property as Record<string, unknown>)["_meta"];
   if (meta === null || typeof meta !== "object") return null;
@@ -2494,7 +2400,6 @@ function toElicitationField(
       return {
         ...base,
         kind: "string",
-        // An empty projection is free text (null), or the validator refuses every answer.
         options: emptyToNull(toElicitationOptions(raw["oneOf"], raw["enum"])),
         min: numberOrNull(raw["minLength"]),
         max: numberOrNull(raw["maxLength"]),
@@ -2624,7 +2529,6 @@ function toChoices(options: acp.SessionConfigSelectOptions): AgentConfigChoice[]
 }
 
 function toChoice(option: acp.SessionConfigSelectOption, group: string | null): AgentConfigChoice {
-  // Set by our patch of claude's adapter; the rows of other agents carry none.
   const resolved = option._meta?.[RESOLVED_MODEL_META];
   return {
     ...(typeof resolved === "string" && resolved.length <= MAX_CONFIG_ID_CHARS ? { resolved } : {}),
@@ -2669,7 +2573,6 @@ function toolOutput(
   let images = 0;
   for (const item of content) {
     if (item.type !== "content") continue;
-    // Images need their own count: they spend no text budget.
     if (item.content.type === "image" && images >= MAX_IMAGES_PER_UPDATE) continue;
     const before = kept?.length ?? 0;
     const text = renderContentBlock(item.content, keep, kept);

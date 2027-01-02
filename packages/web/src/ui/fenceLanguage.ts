@@ -1,5 +1,3 @@
-// Its own module so runs.ts and webcheck can ask which fence is a shell: Markdown.tsx cannot be imported offline (Q3.757).
-
 export const LANGUAGES: Record<string, () => Promise<{ default: unknown }>> = {
   typescript: () => import("highlight.js/lib/languages/typescript"),
   javascript: () => import("highlight.js/lib/languages/javascript"),

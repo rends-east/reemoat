@@ -11,7 +11,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     installResult,
     afterInstall,
     installResultLine,
-    installStage,
     installStep,
     keepInstallTail,
     primaryControl,
@@ -31,7 +30,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
   ] as const;
   const FLAGS = ["installRunning", "wizardOpen", "installable", "canSignIn", "canSignOut"] as const;
 
-  // Both axes are differenced against their comment-stripped declarations: a subset of the union still type-checks.
   const cardSrc = stripComments(srcFile("ui/agentCard.ts"));
   const declaredStances = [
     ...(/export type AgentStance =([^;]*);/.exec(cardSrc)?.[1] ?? "").matchAll(/"([^"]+)"/g),
@@ -69,10 +67,8 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     [[], []],
   );
 
-  // An unknown stance comes back as itself from the never arm, so only the set of answers below can see it.
   const cells: { stance: string; flags: number; answer: string }[] = [];
   const bools = [false, true];
-  // The literal call is kept so a new required flag is a compile error here.
   for (const stance of declaredStances) {
     for (let mask = 0; mask < 2 ** FLAGS.length; mask += 1) {
       const set = (bit: number): boolean => (mask & (1 << bit)) !== 0;
@@ -102,11 +98,9 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     ["install", "installing", "none", "sign_in", "sign_out", "wizard"],
   );
 
-  // An old daemon omits installable; an Install there would meet a bare 404 with nothing to render.
   check(
     "a harness this machine cannot install offers no install, whatever else is true",
     [
-      // Written as the derivation, not a bare 4: installable halves it, then a live run, then an open wizard.
       cells.filter((one) => one.stance === "not_installed" && one.answer === "install").length,
       cells.filter((one) => one.stance === "not_installed").length,
     ],
@@ -157,23 +151,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
       [],
     );
   }
-
-  const run = (over: Record<string, unknown> = {}) =>
-    ({ done: false, outcome: "running", phase: null, ...over }) as never;
-  check(
-    "a run with no checkpoint yet is starting, and one with a real step is working",
-    [installStage(run()), installStage(run({ phase: "start" })), installStage(run({ phase: "download" }))],
-    ["starting", "starting", "working"],
-  );
-  check(
-    "and a finished one is read off the outcome, never the exit code",
-    [
-      installStage(run({ done: true, outcome: "installed" })),
-      installStage(run({ done: true, outcome: "failed" })),
-      installStage(run({ done: true, outcome: "locked" })),
-    ],
-    ["done", "failed", "failed"],
-  );
   check(
     "the step line is a word for a checkpoint, and silent where there is none",
     [installStep(null), installStep("start"), installStep("download"), installStep("install"), installStep("link"), installStep("done")],
@@ -185,7 +162,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     [null, "10s", null, "42s"],
   );
 
-  // No sentence for a network failure: a recognised failure names something a retry cannot fix.
   check(
     "a running or installed run has nothing to apologise for",
     [installFailure("running", "Kimi"), installFailure("installed", "Kimi")],
@@ -207,7 +183,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     ["Claude Code is installed and ready to start.", "Claude Code is installed."],
   );
   {
-    // Every cell: what a finished install leads to is decided here, and the pane only draws the answer (Q3.640).
     const STANCES = ["not_installed", "start_refused", "no_login", "signed_in", "signed_out", "unchecked"] as const;
     const RESULTS = ["checking", "installed", "notInstalled", "unreachable", null] as const;
     const cells: Array<{ result: (typeof RESULTS)[number]; stance: (typeof STANCES)[number]; canSignIn: boolean; tile: boolean }> = [];
@@ -243,7 +218,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     ],
     ["checking", "unreachable", "installed", "notInstalled"],
   );
-  // The true cell is what makes this a partition: a constant false passed without it.
   check(
     "the installer's own output opens by itself, and only where the sentence is the generic one",
     [
@@ -269,13 +243,11 @@ process.stdout.write("\ninstalling a harness, from this side\n");
       keepInstallTail("abc"),
       keepInstallTail("x".repeat(MAX_INSTALL_OUTPUT_CHARS)).length,
       keepInstallTail(`head${"x".repeat(MAX_INSTALL_OUTPUT_CHARS)}`).length,
-      // The head is what goes: keeping the first MAX characters satisfies every length above and keeps the wrong half.
       keepInstallTail(`head${"x".repeat(MAX_INSTALL_OUTPUT_CHARS)}`).startsWith("head"),
       keepInstallTail(`head${"x".repeat(MAX_INSTALL_OUTPUT_CHARS)}`).endsWith("x"),
     ],
     ["abc", MAX_INSTALL_OUTPUT_CHARS, MAX_INSTALL_OUTPUT_CHARS, false, true],
   );
-  // Parsed as a product against the daemon's constant, since packages/web may not import from src/.
   const daemonInstall = stripComments(
     readFileSync(new URL("../../../src/agentinstall.ts", import.meta.url), "utf8"),
   );
@@ -290,16 +262,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     "and the client keeps exactly what the daemon will ever hand out",
     factors.reduce((product, one) => product * one, 1),
     MAX_INSTALL_OUTPUT_CHARS,
-  );
-
-  // Callers, not the declaration: a method nothing calls is the defect, so daemon.ts is excluded.
-  const callers = srcFiles().filter(
-    (rel) => rel !== "daemon.ts" && /liveInstall\(/.test(stripComments(srcFile(rel))),
-  );
-  check(
-    "both screens that draw a run ask the machine what it is already running",
-    callers.sort(),
-    ["ui/settings/AgentsPanel.tsx", "ui/settings/MachineAgentsSection.tsx"],
   );
 
   const sentences: string[] = [];
@@ -334,13 +296,11 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     "one call decides which control the card draws",
     [
       panel.includes("primaryControl({"),
-      // Anchored on the old chain's middle arm, since one switch arm still legitimately reads stance.
       /\) : canSignIn \? \(/.test(panel),
       /agent\.available \?/.test(panel),
     ],
     [true, false, false],
   );
-  // installable must be true, not merely not-false: an old daemon refuses with a bare 404, unlike canSignOut's 503.
   const loose = srcFiles().filter((rel) => /installable\s*!==\s*false/.test(stripComments(srcFile(rel))));
   check("and installable is never read the way canSignOut is", loose, []);
   report(
@@ -349,7 +309,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     `${srcFiles().length} files`,
   );
 
-  // Several writers share one key per machine and agent, so every clear goes through forgetInstallIf, which compares the id.
   const declaredAt = (source: string): { at: number; name: string }[] =>
     [...source.matchAll(/^(?:export )?function (\w+)/gm)].map((one) => ({
       at: one.index ?? 0,
@@ -364,7 +323,6 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     [...new Set(clears)].sort(),
     ["forgetInstall", "forgetInstallIf"],
   );
-  // The try that survives a private window is written once, so only these helpers may name installKey.
   const keyed = [...panel.matchAll(/\binstallKey\(/g)].map((one) => inside(one.index ?? 0));
   report("the install key is built somewhere", keyed.length > 0, `${keyed.length} sites`);
   check(
@@ -373,43 +331,4 @@ process.stdout.write("\ninstalling a harness, from this side\n");
     ["forgetInstall", "heldInstall", "installKey", "rememberInstall", "startInstall"],
   );
 
-  // The card is the one surface that starts a run; the list only adopts one, through its kebab (Q3.640).
-  const section = stripComments(
-    readFileSync(new URL("../src/ui/settings/MachineAgentsSection.tsx", import.meta.url), "utf8"),
-  );
-  const menuAt = section.indexOf("<RowMenu");
-  check(
-    "the list starts no run of its own, and its way to the card is inside the row's one menu",
-    [
-      menuAt >= 0,
-      section.indexOf("agentSetupPath(machineId, behind.id)") > menuAt,
-      /\.startInstall\(/.test(section),
-    ],
-    [true, true, false],
-  );
-  check(
-    "and the row's reserved widths did not move",
-    [section.includes('className="inline-flex w-4 shrink-0 justify-center"'), section.includes("w-5")],
-    [true, true],
-  );
-  // The cursor is threaded as the next since; the report stops a renamed call from passing as the property.
-  const reads = [...section.matchAll(/readInstall\(/g)].length;
-  report("the strip screen still polls a run at all", reads > 0, `${reads} reads`);
-  check(
-    "and it threads the cursor rather than re-reading from zero",
-    [/readInstall\([^)]*,\s*0\s*\)/.test(section), section.includes("chunk.cursor")],
-    [false, true],
-  );
-  const newSession = stripComments(
-    readFileSync(new URL("../src/ui/NewSession.tsx", import.meta.url), "utf8"),
-  );
-  // Sliced to the strip's own body, with a report so an empty slice cannot pass.
-  const stripAt = newSession.indexOf("function AgentStrip(");
-  const stripBody = stripAt < 0 ? "" : newSession.slice(stripAt, newSession.indexOf("\nfunction ", stripAt + 1));
-  report("the strip's own body was isolated", stripBody.length > 0, `${String(stripBody.length)} chars`);
-  check(
-    "the tiles carry no install control, and nothing under them opens one",
-    [/installable/.test(stripBody), /doorLabel\(|AgentDetail/.test(newSession)],
-    [false, false],
-  );
 }

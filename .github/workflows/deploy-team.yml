@@ -1,0 +1,41 @@
+name: deploy-team
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit to deploy (blank = the ref this was dispatched on)."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-team-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: team-production
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: update the team server
+        env:
+          TEAM_DEPLOY_HOST: ${{ secrets.TEAM_DEPLOY_HOST }}
+          TEAM_DEPLOY_USER: ${{ secrets.TEAM_DEPLOY_USER }}
+          TEAM_DEPLOY_SSH_KEY: ${{ secrets.TEAM_DEPLOY_SSH_KEY }}
+          TEAM_DEPLOY_KNOWN_HOSTS: ${{ secrets.TEAM_DEPLOY_KNOWN_HOSTS }}
+          TEAM_DEPLOY_DIR: ${{ vars.TEAM_DEPLOY_DIR }}
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_REF: ${{ inputs.ref }}
+        run: |
+          DEPLOY_REF=$(git rev-parse --verify --end-of-options "${REQUESTED_REF:-HEAD}^{commit}") deploy/ci-team.sh

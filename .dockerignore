@@ -1,9 +1,8 @@
-# Deny-first: the context is the repository root, which on a developer's machine holds `.env` files and databases, and a missed
-# exclusion ships a credential. Every `!src/*.ts` has a twin COPY line in deploy/docker/Dockerfile.
-
 *
 
 !package.json
+!LICENSE
+!NOTICE
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !patches
@@ -13,7 +12,6 @@
 !src/auth.ts
 !src/cors.ts
 !src/http.ts
-!src/relay/protocol.ts
 
 !packages/control-plane/package.json
 !packages/control-plane/src
@@ -21,33 +19,28 @@
 
 !deploy/docker/prune-store.mjs
 
-# Served by `GET /install.sh`. Its twin is a COPY in the Dockerfile's runtime stage; `imagecheck` asks a real container for it.
 !deploy/bootstrap.sh
 
-# The gate's inputs, each with a COPY in the `gate` stage. No `index.html`: the app is not in this image (Q4.118).
-# Every workspace manifest is here for `--frozen-lockfile`; `packages/protocol` is consumed as source.
 !packages/protocol/package.json
-# The board package, for the gate's sake as the crypto package is: its manifest for --frozen-lockfile, its source for the build.
-!packages/board/package.json
-# The external client: its manifest alone, for --frozen-lockfile. Nothing in the image builds or runs it.
 !packages/cli/package.json
-!packages/board/src
+!packages/ui/package.json
+!packages/ui/src
 !packages/protocol/src
 !packages/web/package.json
 !packages/web/tsconfig.json
 !packages/web/vite.gate.config.ts
 !packages/web/gate.html
 !packages/web/src
-# The favicon and the touch icon. Vite copies this directory to the root of the
-# build output verbatim, and `gate.html` names both files.
 !packages/web/public
+!packages/team/package.json
+!packages/team/src
+!packages/web/team.html
+!packages/web/vite.team.config.ts
 
-# Re-deny what a directory allow just let back in. A `!packages/control-plane/src`
-# above would otherwise readmit a stray `.env` or a `dist` somebody built in there.
 **/node_modules
 **/dist
-# Built inside the image, where a developer's stale copy must not shadow it. `**/dist` does not match the name.
 **/dist-gate
+**/dist-team
 **/.env
 **/.env.*
 **/*.db

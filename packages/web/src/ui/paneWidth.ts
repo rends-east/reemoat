@@ -1,7 +1,3 @@
-// No DOM here: webcheck imports it with only a stubbed `window`.
-// The width travels as a CSS custom property, so a re-render mid-drag cannot snap the pane back.
-
-/** `width` answering `null` means nobody chose, so the stylesheet's breakpoints stand; `reset` hands them back. */
 export interface PaneWidth {
   readonly min: number;
   readonly max: number;
@@ -13,7 +9,6 @@ export interface PaneWidth {
   subscribe(listener: () => void): () => void;
 }
 
-/** `unset` is null where the stylesheet decides; `fallback` is what a non-number clamps to. */
 export function createPaneWidth(spec: {
   key: string;
   min: number;
@@ -33,7 +28,6 @@ export function createPaneWidth(spec: {
       if (raw === null) return spec.unset;
       return clamp(Number.parseInt(raw, 10));
     } catch {
-      // Private mode or quota: the unset width is a working app.
       return spec.unset;
     }
   };
@@ -56,20 +50,15 @@ export function createPaneWidth(spec: {
       committed = next;
       try {
         window.localStorage.setItem(spec.key, String(next));
-      } catch {
-        // The in-memory value still works this session.
-      }
+      } catch {}
       announce();
     },
-    // Removes the key: a stored default would still beat the stylesheet's breakpoints.
     reset: (): void => {
       if (committed === spec.unset) return;
       committed = spec.unset;
       try {
         window.localStorage.removeItem(spec.key);
-      } catch {
-        // As above. The in-memory value is what the shell reads.
-      }
+      } catch {}
       announce();
     },
     subscribe: (listener: () => void): (() => void) => {

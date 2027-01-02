@@ -1,0 +1,17 @@
+.sc-tk-card {
+  top: 0;
+  left: 0;
+}
+.sc-tk-card .sc-busy {
+  position: static;
+}
+.sc-pink {
+  position: absolute;
+  right: 12px;
+  top: 11px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-mark);
+  opacity: 0;
+}

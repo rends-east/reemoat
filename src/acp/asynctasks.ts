@@ -1,13 +1,9 @@
-/** Background work an agent started. ACP has no such concept, so it rides the vendor `jetbrains.air` extension in `_meta` (Q2.228). */
-
 import { MAX_PARENT_ID_CHARS } from "./subagents.js";
 
-/** Must equal the adapter's module-private constant; pincheck asserts it. */
 export const AIR_EXTENSION_VERSION = 1;
 
 export const AIR_ASYNC_TASKS_CAPABILITY = "asyncTasks";
 
-/** Must be in the very first initialize, which the adapter latches; nativeSubagentSessions stays out (Q6.4). */
 export const AIR_CLIENT_CAPABILITY = Object.freeze({
   jetbrains: Object.freeze({
     air: Object.freeze({
@@ -17,7 +13,6 @@ export const AIR_CLIENT_CAPABILITY = Object.freeze({
   }),
 });
 
-/** A refusal, not a clip: the id round-trips verbatim to the stop call (Q7.82). */
 export const MAX_ASYNC_TASK_ID_CHARS = 256;
 
 export const MAX_ASYNC_TASK_NAME_CHARS = 200;
@@ -26,7 +21,6 @@ export const MAX_ASYNC_TASK_TEXT_CHARS = 512;
 
 export const MAX_ASYNC_TASK_PATH_CHARS = 1_024;
 
-/** Past the cap a new id is not tracked; the session is already deferring, so this fails toward parking. */
 export const MAX_TRACKED_ASYNC_TASKS = 32;
 
 export type AsyncTaskState = "running" | "paused" | "completed" | "failed" | "stopped";
@@ -79,10 +73,8 @@ export interface AsyncTaskTransition {
 
 export type AsyncTaskEdge = AsyncTaskSpawn | AsyncTaskProgress | AsyncTaskTransition;
 
-/** A cheap prefilter: every discriminator starts with it, so other lines skip JSON parsing. */
 export const ASYNC_TASK_MARKER = "async_task_";
 
-/** Not in the SDK's SessionUpdate union, so membership is tested outside the switch. */
 export const ASYNC_TASK_UPDATES: readonly string[] = [
   "async_task_spawned",
   "async_task_progress",
@@ -107,12 +99,10 @@ function usageOf(value: unknown): AsyncTaskUsage | null {
   const totalTokens = count(raw["totalTokens"]);
   const toolUses = count(raw["toolUses"]);
   const durationMs = count(raw["durationMs"]);
-  // All three or none: a partial triple would draw a zero nobody measured.
   if (totalTokens === null || toolUses === null || durationMs === null) return null;
   return { totalTokens, toolUses, durationMs };
 }
 
-/** Refuses the whole update, never repairs it, so an unreadable state keeps the task live. Cannot throw. */
 export function readAsyncTaskEdge(update: unknown): AsyncTaskEdge | null {
   if (typeof update !== "object" || update === null) return null;
   const raw = update as Record<string, unknown>;
@@ -173,7 +163,6 @@ function airMeta(meta: unknown): Record<string, unknown> | null {
   return air as Record<string, unknown>;
 }
 
-/** A capability test: false means the agent never said, not that nothing runs. */
 export function agentAdvertisesAsyncTasks(meta: unknown): boolean {
   const air = airMeta(meta);
   if (air === null) return false;
@@ -185,7 +174,6 @@ export function agentAdvertisesAsyncTasks(meta: unknown): boolean {
   return Array.isArray(advertised) && advertised.includes(AIR_ASYNC_TASKS_CAPABILITY);
 }
 
-/** Whether a tool call detached into the background, so its card must not read as finished (Q3.592). */
 export function readBackgroundedMarker(meta: unknown): boolean {
   const air = airMeta(meta);
   if (air === null) return false;
@@ -195,7 +183,6 @@ export function readBackgroundedMarker(meta: unknown): boolean {
 }
 
 export interface BackgroundTask {
-  /** The agent's own id, verbatim — what `_session/async_task/stop` takes back. */
   id: string;
   name: string;
   taskType: string;
@@ -209,11 +196,9 @@ export interface BackgroundTask {
   outputFilePath: string | null;
   toolCallId: string | null;
   startedAt: number;
-  /** Stamped here, since the adapter sends no end time; kept across terminal relabels, cleared if running again. */
   endedAt: number | null;
 }
 
-/** Live first, then newest started: the one order every list of these is served in. */
 export function byLiveThenNewest(a: BackgroundTask, b: BackgroundTask): number {
   const liveA = isTerminalAsyncTaskState(a.state) ? 1 : 0;
   const liveB = isTerminalAsyncTaskState(b.state) ? 1 : 0;
@@ -225,14 +210,12 @@ function newestEndedFirst(a: BackgroundTask, b: BackgroundTask): number {
   return (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt);
 }
 
-/** What a conversation keeps when its agent goes: every row, with what was still live stopped, since it died with the process (Q2.234). */
 export function outlivingAgent(tasks: readonly BackgroundTask[], at: number): BackgroundTask[] {
   return tasks.map((task) =>
     isTerminalAsyncTaskState(task.state) ? task : { ...task, state: "stopped", endedAt: at },
   );
 }
 
-/** The live agent's rows win an id; earlier agents' rows fill what the cap leaves, the oldest-finished dropped first. */
 export function withEarlierAgents(
   live: readonly BackgroundTask[],
   earlier: readonly BackgroundTask[],
@@ -244,10 +227,8 @@ export function withEarlierAgents(
   return [...live, ...kept].sort(byLiveThenNewest);
 }
 
-/** On the copy written to disk only: rows are kept whole, and the oldest-finished go first once it is spent. */
 export const MAX_KEPT_TASKS_CHARS = 32 * 1024;
 
-/** Finished rows only: a live one would be a claim about a process no restart brings back. */
 export function keptOnDisk(tasks: readonly BackgroundTask[]): BackgroundTask[] {
   const kept: BackgroundTask[] = [];
   let spent = 2;
@@ -271,7 +252,6 @@ function stamp(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-/** A row read back from disk: one this build did not write, or one claiming to be live, is dropped alone. Cannot throw. */
 export function readKeptTask(value: unknown): BackgroundTask | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;

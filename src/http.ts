@@ -1,5 +1,3 @@
-// Shared with the control plane, which imports downhill: never import back, and keep this file on the Dockerfile COPY line.
-
 import { gzip as gzipCallback } from "node:zlib";
 import { promisify } from "node:util";
 import type { Context, MiddlewareHandler } from "hono";
@@ -16,7 +14,6 @@ export function acceptsGzip(header: string | undefined): boolean {
     .some((part) => part.trim().split(";")[0]?.trim() === "gzip");
 }
 
-/** Keyed on content type, never path: compressing an octet stream would falsify the content-length a download guard reads. */
 export function compressible(contentType: string | null): boolean {
   if (contentType === null) return false;
   const type = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
@@ -26,7 +23,6 @@ export function compressible(contentType: string | null): boolean {
   return type.startsWith("text/") || type === "image/svg+xml";
 }
 
-/** Registered first, so it wraps every later middleware. Skips encoded bodies, small bodies, incompressible types and upgrades. */
 export function gzipResponses(): MiddlewareHandler {
   return async (c, next) => {
     await next();
@@ -34,7 +30,6 @@ export function gzipResponses(): MiddlewareHandler {
     if (!acceptsGzip(c.req.header("accept-encoding"))) return;
     if (c.res.headers.has("content-encoding")) return;
     if (!compressible(c.res.headers.get("content-type"))) return;
-    // Reading the body consumes it, so every path below must put a body back.
     const raw = Buffer.from(await c.res.arrayBuffer());
     if (raw.byteLength < COMPRESS_MIN_BYTES) {
       c.res = new Response(raw, { status: c.res.status, headers: c.res.headers });
@@ -45,12 +40,10 @@ export function gzipResponses(): MiddlewareHandler {
     headers.set("content-encoding", "gzip");
     headers.append("vary", "accept-encoding");
     c.res = new Response(packed, { status: c.res.status, headers });
-    // Set after the assignment: Hono merges the old response's content-length over the new one.
     c.res.headers.set("content-length", String(packed.byteLength));
   };
 }
 
-/** Not every non-2xx is one of these: a repeated permission answer is a 409 with a success-shaped body. */
 interface ErrorEnvelope {
   error: { code: string; message: string; detail: unknown };
 }
@@ -59,8 +52,7 @@ export function errorEnvelope(code: string, message: string, detail: unknown = n
   return { error: { code, message, detail } };
 }
 
-/** 413 and 429 are distinct on purpose: too big is not wrong state, and a throttle expires (it carries Retry-After). */
-export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 416 | 429 | 502 | 503 | 504;
+export type ErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 416 | 422 | 429 | 502 | 503 | 504;
 
 export function jsonError(
   c: Context,
@@ -72,10 +64,12 @@ export function jsonError(
   return c.json(errorEnvelope(code, message, detail), status);
 }
 
-/** null only when absent; a malformed header is an empty string, so a query fallback must test === null. */
 export function bearerToken(header: string | undefined): string | null {
   if (header === undefined) return null;
-  return /^Bearer +(.*)$/i.exec(header.trim())?.[1]?.trim() ?? "";
+  const sent = header.trim();
+  const rest = sent.slice("bearer ".length);
+  if (sent.slice(0, "bearer ".length).toLowerCase() !== "bearer " || /[\n\r\u2028\u2029]/.test(rest)) return "";
+  return rest.trim();
 }
 
 export async function readJsonObject(c: Context): Promise<Record<string, unknown> | null> {

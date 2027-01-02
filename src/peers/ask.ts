@@ -3,16 +3,13 @@ import { parseQuestionRequest, questionResponse, type CursorQuestion } from "../
 
 export const ASK_TOOL_NAME = "ask_question";
 
-/** What an agent asked through ask_question: cursor's own AskQuestion shape, so its model already knows how to fill it. */
 export interface PosedQuestion {
   title: string | null;
   questions: CursorQuestion[];
 }
 
-/** `answer` is the call's own result, or null when the card outlived the call and the answer will come as a message. */
 export type PoseResult = { ok: true; answer: string | null } | { ok: false; message: string };
 
-/** Under the 60 s cursor's MCP client allows any call, so an answer in time is the result, as every other harness's is (Q2.251). */
 export const ASK_WAIT_MS = 50_000;
 
 export const ASK_INSTRUCTIONS =
@@ -62,7 +59,6 @@ export const ASK_TOOL = {
   },
 };
 
-/** After a person's every message to a harness in ASK_NOTE_HARNESSES: its model is shown its own question tool and not this one. */
 export const ASK_NOTE =
   "<question-tool>\nAdded by Reemoat, not written by your user: request_user_input_async does not reach your user in this app. " +
   "To ask them anything, call ask_question on the reemoat MCP server.\n</question-tool>";
@@ -71,7 +67,6 @@ export const ASK_PENDING =
   "Your user has not answered yet, and the card stays open. End your turn now and write nothing: their answer arrives as " +
   "your user's next message.";
 
-/** cursor's own parser, so the two doors accept the same questions; a string is the refusal, worded for the model. */
 export function parseAskArguments(args: Record<string, unknown>): PosedQuestion | string {
   try {
     const parsed = parseQuestionRequest({ ...args, toolCallId: ASK_TOOL_NAME });
@@ -82,7 +77,6 @@ export function parseAskArguments(args: Record<string, unknown>): PosedQuestion 
   }
 }
 
-/** The call's result when the answer came while it waited. */
 export function answerResult(posed: PosedQuestion, response: acp.CreateElicitationResponse): string {
   const outcome = questionResponse(response, posed.questions).outcome;
   if (outcome.outcome === "cancelled") return "Your user closed the card without answering: carry on without an answer.";
@@ -90,7 +84,6 @@ export function answerResult(posed: PosedQuestion, response: acp.CreateElicitati
   return ["Your user answered:", ...answerLines(posed, outcome.answers)].join("\n");
 }
 
-/** The message an answer is delivered as once the call has returned, or null for a card dismissed with nothing to say. */
 export function answerText(posed: PosedQuestion, response: acp.CreateElicitationResponse): string | null {
   const outcome = questionResponse(response, posed.questions).outcome;
   if (outcome.outcome === "cancelled") return null;

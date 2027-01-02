@@ -1,8 +1,8 @@
 {
   "name": "@reemoat/control-plane",
-  "version": "0.16.0",
-  "description": "The reemoat control plane: accounts, machines, grants, signing keys and the relay.",
-  "license": "AGPL-3.0-only",
+  "version": "0.20.0",
+  "description": "The reemoat control plane: accounts, machines, grants and signing keys.",
+  "license": "Apache-2.0",
   "author": "rends-east",
   "repository": {
     "type": "git",
@@ -16,7 +16,8 @@
   },
   "scripts": {
     "cp": "UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-64} tsx src/main.ts",
-    "cpctl": "tsx scripts/cpctl.ts"
+    "cpctl": "tsx scripts/cpctl.ts",
+    "cp:two-factor-off": "tsx scripts/twofactoroff.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.19.17",

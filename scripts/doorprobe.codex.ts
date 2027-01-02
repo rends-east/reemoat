@@ -15,7 +15,6 @@ const bearerHeader = (route: ProbeRoute): Record<string, string> => ({ authoriza
 interface ProvidersSetShape {
   name: string;
   about: string;
-  /** codex appends /responses to whatever it is given. */
   base?: (route: ProbeRoute) => string;
   headers?: (route: ProbeRoute) => Record<string, string>;
   config?: (route: ProbeRoute) => Config;

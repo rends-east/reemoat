@@ -1,0 +1,175 @@
+.sc-auto-hidden {
+  opacity: 0;
+}
+.sc-auto-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sc-auto-faint {
+  color: var(--color-faint);
+}
+.sc-auto-value,
+.sc-auto-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+}
+.sc-auto-who {
+  justify-content: flex-end;
+}
+.sc-auto-goal .sc-typed {
+  font-size: 13px;
+  font-weight: 400;
+}
+.sc-auto-name .sc-typed {
+  height: 29px;
+  font-size: 21px;
+}
+.sc-auto-name .sc-typed > .sc-caret {
+  top: 3px;
+  height: 23px;
+}
+.sc-auto-frame {
+  position: absolute;
+  border: 1px solid var(--color-edge);
+  border-radius: 14px;
+}
+.sc-auto-sub {
+  font-size: 13px;
+  font-weight: 600;
+}
+.sc-auto-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+.sc-auto-swap {
+  display: inline-grid;
+  justify-items: end;
+}
+.sc-auto-swap > * {
+  grid-area: 1 / 1;
+}
+.sc-auto-time {
+  font-variant-numeric: tabular-nums;
+}
+.sc-auto-menu,
+.sc-auto-popover {
+  z-index: 1;
+}
+.sc-auto-popover {
+  position: absolute;
+  border: 1px solid var(--color-edge);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-xl);
+}
+.sc-auto-band {
+  position: absolute;
+  border-radius: 8px;
+  background: var(--color-fill);
+}
+.sc-auto-wheel {
+  position: absolute;
+  overflow: hidden;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.sc-auto-wheel > div > span {
+  display: block;
+  height: 30px;
+  line-height: 30px;
+}
+.sc-auto-run {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-capsule);
+  background: var(--color-act);
+  color: var(--color-on-act);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sc-auto-edit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 500;
+}
+.sc-auto-line {
+  position: absolute;
+  background: var(--color-edge);
+}
+.sc-auto-stack {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  font-size: 12px;
+}
+.sc-auto-when {
+  position: absolute;
+  right: 0;
+  top: 12px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.sc-auto-head,
+.sc-auto-never {
+  position: absolute;
+}
+.sc-auto-book {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.sc-auto-step {
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 22px;
+}
+.sc-auto-kind {
+  font-size: 13px;
+  font-weight: 500;
+}
+.sc-auto-next {
+  font-size: 11px;
+}
+.sc-auto-rule {
+  position: absolute;
+  height: 1px;
+  background: var(--color-edge);
+}
+.sc-auto-fade {
+  position: absolute;
+  left: 240px;
+  top: 0;
+  width: 660px;
+  height: 18px;
+}
+.sc-auto-fade-top {
+  background: linear-gradient(to bottom, var(--color-surface), transparent);
+}
+.sc-auto-fade-bottom {
+  background: linear-gradient(to top, var(--color-surface), transparent);
+}
+.sc-auto-never {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.sc-auto-last > .sc-g-row {
+  border-bottom-color: transparent;
+}
+.sc-auto-name .sc-hint {
+  left: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sc-auto-popover,
+.sc-auto-menu {
+  opacity: 0;
+}

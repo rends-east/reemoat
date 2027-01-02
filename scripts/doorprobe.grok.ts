@@ -14,18 +14,14 @@ interface GrokConfig {
 interface Shape {
   backend: Backend;
   credential: "env_key" | "api_key" | "none";
-  /** extra_headers beside the credential: another authorization, the route's key as x-api-key, and a header no SDK sets. */
   headers: boolean;
   select: "default" | "pin";
-  /** "bare" leaves one inference request per turn on the recorder, so a script's steps are spent on turns alone. */
   aux: "routed" | "bare";
 }
 
-/** grok publishes the catalogue key on its model control and sends the block's `model` on the wire. */
 const KEY = "doorprobe";
 const TITLE_KEY = "doorprobe-title";
 const TOKEN_ENV = "DOORPROBE_GROK_TOKEN";
-/** TCP discard: nothing listens, so a request aimed here fails at once and reaches nobody. */
 const NOWHERE = "http://127.0.0.1:9/v1";
 
 const RECOMMENDED: Omit<Shape, "backend"> = { credential: "env_key", headers: false, select: "default", aux: "routed" };
@@ -74,7 +70,6 @@ function toToml(config: GrokConfig): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** Relocated so the person's ~/.grok is neither read for a login nor written; the conversation lives here, so a resume needs the same directory. */
 function relocatedHome(route: ProbeRoute): string {
   const home = join(route.scratch, "grok-home");
   mkdirSync(home, { recursive: true });
@@ -96,7 +91,6 @@ function homeDoor(name: string, about: string, shape: Shape): DoorRecipe {
     routed: true,
     spawnEnv: (route) => {
       const home = relocatedHome(route);
-      // Rewritten before every spawn: grok appends its own [marketplace] table to this file on launch.
       writeFileSync(join(home, "config.toml"), toToml(grokConfig(route, shape)), { mode: 0o600 });
       return { GROK_HOME: home, ...tokenEnv(route, shape) };
     },

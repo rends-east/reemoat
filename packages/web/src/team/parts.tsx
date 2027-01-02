@@ -1,0 +1,292 @@
+import { HandlerMark } from "./processes/HandlerMark";
+import { CalendarDays } from "lucide-react";
+import { Dialog, DialogBody, DialogFoot, DialogHead, FormGroup, FormRow, Page, Text } from "@reemoat/ui";
+import { createContext, useContext, useId, type ReactNode } from "react";
+import { Icon, Monogram } from "../ui/bits";
+import { copyText } from "../ui/clipboard";
+import { toast } from "../ui/Toast";
+import { usePicture } from "./account/pictures";
+import { TeamContext } from "./context";
+import { statusOf, SYSTEM, type Status, type StatusIcon } from "./statuses";
+
+export const formReset = (undo: () => void): void => void toast("ok", "Form reset", { label: "Undo", onPress: undo });
+import { dayWords, overdue } from "./ties";
+export { AgentAvatar } from "./agents/Avatar";
+import type { Label, LabelColor, Priority, Project, Role, Task, TaskStatus } from "./types";
+import { zoneOf } from "./prefs";
+import { ProjectIcon } from "./projects/ProjectIcon";
+import { timeWords } from "./usage/model";
+
+export const HEADING = "text-sm font-semibold";
+export const SMALL_HEADING = "text-2xs font-semibold text-faint";
+export const SECTION = "mt-8";
+export const StatusContext = createContext<readonly Status[]>(SYSTEM);
+export const useStatuses = (): readonly Status[] => useContext(StatusContext);
+
+type Glyph = "dashed" | "ring" | "half" | "quarter" | "three" | "blocked" | "done" | "slash" | "cross";
+
+const STATUS_GLYPH = {
+  backlog: ["dashed", "text-faint"],
+  todo: ["ring", "text-muted"],
+  in_progress: ["half", "text-live-ink"],
+  in_review: ["three", "text-wait-mark"],
+  blocked: ["blocked", "text-danger"],
+  done: ["done", "text-brand"],
+  cancelled: ["cross", "text-faint"],
+} as const;
+
+const OWN_GLYPH = { unstarted: "ring", started: "half", done: "done", closed: "cross" } as const;
+const ICON_GLYPH: Record<StatusIcon, Glyph> = { dotted: "dashed", circle: "ring", half: "half", quarter: "quarter", check: "done", slash: "slash", cross: "cross" };
+const OWN_TONE: Record<LabelColor, string> = {
+  gray: "text-label-gray", red: "text-label-red", orange: "text-label-orange", yellow: "text-label-yellow", green: "text-label-green",
+  teal: "text-label-teal", blue: "text-label-blue", purple: "text-label-purple", pink: "text-label-pink",
+};
+
+const RING = { cx: 7, cy: 7, r: 5.75, fill: "none", stroke: "currentColor", strokeWidth: 1.5 } as const;
+
+function GlyphDrawing({ glyph, hole }: { glyph: Glyph; hole: string }): ReactNode {
+  switch (glyph) {
+    case "dashed":
+      return <circle {...RING} strokeDasharray="2.2 2.4" />;
+    case "ring":
+      return <circle {...RING} />;
+    case "half":
+      return (
+        <>
+          <circle {...RING} />
+          <path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="var(--mark-fill, currentColor)" />
+        </>
+      );
+    case "quarter":
+      return (
+        <>
+          <circle {...RING} />
+          <path d="M7 7V3.5A3.5 3.5 0 0 1 10.5 7z" fill="currentColor" />
+        </>
+      );
+    case "slash":
+      return (
+        <>
+          <circle {...RING} />
+          <path d="M3.2 10.8l7.6-7.6" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+        </>
+      );
+    case "three":
+      return (
+        <>
+          <circle {...RING} />
+          <path d="M7 3.5a3.5 3.5 0 1 1-3.5 3.5H7z" fill="currentColor" />
+        </>
+      );
+    case "blocked":
+      return (
+        <>
+          <mask id={hole}>
+            <rect width="14" height="14" fill="white" />
+            <path d="M4 7h6" stroke="black" strokeWidth={1.8} strokeLinecap="round" />
+          </mask>
+          <circle cx={7} cy={7} r={6.5} fill="currentColor" mask={`url(#${hole})`} />
+        </>
+      );
+    case "done":
+      return (
+        <>
+          <mask id={hole}>
+            <rect width="14" height="14" fill="white" />
+            <path d="M4.2 7.2l1.9 1.9 3.7-3.9" fill="none" stroke="black" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
+          </mask>
+          <circle cx={7} cy={7} r={6.5} fill="currentColor" mask={`url(#${hole})`} />
+        </>
+      );
+    case "cross":
+      return (
+        <>
+          <circle {...RING} />
+          <path d="M4.9 4.9l4.2 4.2M9.1 4.9L4.9 9.1" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+        </>
+      );
+  }
+}
+
+export function StatusMark({ status, size = 14 }: { status: TaskStatus; size?: number }): ReactNode {
+  return <MarkOf held={statusOf(useStatuses(), status)} size={size} />;
+}
+
+export function MarkOf({ held, size = 14, quiet = false }: { held: Status; size?: number; quiet?: boolean }): ReactNode {
+  const hole = `sm${useId().replace(/:/g, "")}`;
+  const [glyph, tone]: readonly [Glyph, string] = STATUS_GLYPH[held.key as keyof typeof STATUS_GLYPH] ?? [held.icon != null ? ICON_GLYPH[held.icon] : held.parking ? "dashed" : OWN_GLYPH[held.category], OWN_TONE[held.color]];
+  return (
+    <span className={`inline-flex shrink-0 ${tone} ${held.key === "in_progress" ? "[--mark-fill:var(--color-live)]" : ""}`} {...(!quiet && { title: held.name })}>
+      <svg viewBox="0 0 14 14" width={size} height={size} aria-hidden="true" data-glyph={glyph}>
+        <GlyphDrawing glyph={glyph} hole={hole} />
+      </svg>
+      {!quiet && <span className="sr-only">{held.name}</span>}
+    </span>
+  );
+}
+
+export const useStatusItems = (only: readonly Status[], projectId?: string | null): { value: string; label: string; adornment: ReactNode; end: ReactNode }[] =>
+  only.map((one) => ({ value: one.key, label: one.name, adornment: <StatusMark status={one.key} size={12} />, end: <HandlerMark projectId={projectId} status={one.key} /> }));
+
+export const PRIORITY_NAME: Record<Priority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low", none: "No priority" };
+const PRIORITY_BARS = { urgent: 3, high: 3, medium: 2, low: 1, none: 0 } as const;
+
+const WHERE_CHOSEN = "hidden [[role=menu]_&]:inline-flex [[role=listbox]_&]:inline-flex [[data-row]_&]:inline-flex [[role=option]_&]:inline-flex";
+
+export function PriorityMark({ priority, choice = false, size = 14 }: { priority: Priority; choice?: boolean; size?: 12 | 14 }): ReactNode {
+  const box = size === 12 ? "h-3 w-3" : "h-3.5 w-3.5";
+  if (priority === "none") {
+    return (
+      <span className={`${choice ? "inline-flex" : WHERE_CHOSEN} ${box} shrink-0 items-center justify-center text-faint`}>
+        <svg viewBox="0 0 14 14" width={size} height={size} aria-hidden="true">
+          <path d="M3.5 7h7" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+        </svg>
+        <span className="sr-only">No priority</span>
+      </span>
+    );
+  }
+  return (
+    <span className={`inline-flex ${box} shrink-0 items-center justify-center`} title={`${PRIORITY_NAME[priority]} priority`}>
+      {priority === "urgent" ? (
+        <svg viewBox="0 0 14 14" width={size} height={size} aria-hidden="true" className="fill-label-purple text-page">
+          <rect width={14} height={14} rx={3.5} />
+          <path d="M7 3.75v2.5" strokeWidth={1.7} strokeLinecap="round" stroke="currentColor" />
+          <circle cx={7} cy={9.9} r={1.15} fill="currentColor" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 14 14" width={size} height={size} aria-hidden="true">
+          {[0, 1, 2].map((bar) => (
+            <rect key={bar} x={1 + bar * 4.5} y={12 - (4 + bar * 3)} width={3} height={4 + bar * 3} rx={1} className={bar < PRIORITY_BARS[priority] ? "fill-label-purple" : "fill-muted opacity-28"} />
+          ))}
+        </svg>
+      )}
+      <span className="sr-only">{PRIORITY_NAME[priority]} priority</span>
+    </span>
+  );
+}
+
+export const taskKey = (task: Task): string => task.key;
+
+export const ROLE_NAME: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
+
+export function copy(text: string, what: string): void {
+  void copyText(text).then((done) => toast(done ? "ok" : "error", done ? `${what} copied` : "Copying failed"));
+}
+
+export const day = (at: number): string => new Date(at).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: zoneOf() });
+
+export function PageBody({ children, wide = false, pulls = false, foot, blocks = false }: { children: ReactNode; wide?: boolean; pulls?: boolean; foot?: "room"; blocks?: boolean }): ReactNode {
+  return <Page scroll blocks={blocks} pulls={pulls} {...(foot !== undefined && { foot })} width={wide ? "wide" : "text"}>{children}</Page>;
+}
+
+export function ProjectChecks({ projects, chosen, onChange }: { projects: readonly Project[]; chosen: readonly string[]; onChange: (next: string[]) => void }): ReactNode {
+  if (projects.length === 0) return <Text tone="muted">There is no project to give a guest. Make one first.</Text>;
+  return (
+    <FormGroup title="Projects this guest sees">
+      {projects.map((project) => (
+        <FormRow
+          key={project.id}
+          kind="check"
+          marker={false}
+          label={<span className="flex min-w-0 items-center gap-2"><ProjectIcon project={project} /><span className="min-w-0 truncate">{project.name}</span></span>}
+          checked={chosen.includes(project.id)}
+          onChange={(on) => onChange(on ? [...chosen, project.id] : chosen.filter((one) => one !== project.id))}
+        />
+      ))}
+    </FormGroup>
+  );
+}
+
+export function PersonAvatar({ id, name, size = 24 }: { id?: string; name: string; size?: number }): ReactNode {
+  const context = useContext(TeamContext);
+  const state = context?.store.get();
+  const person = id ?? (state?.me?.name === name ? state.me.id : state?.members.find((one) => one.name === name)?.userId);
+  const picture = usePicture(person, context?.store.client.extras != null);
+  return (
+    <span title={name} style={{ width: size, height: size }} className="inline-flex shrink-0 overflow-hidden rounded-full">
+      {picture !== null ? <img src={picture} alt="" className="h-full w-full object-cover" /> : <Monogram name={name} className="h-full! w-full! rounded-full! bg-raised text-fg" />}
+    </span>
+  );
+}
+
+export function DueDate({ task, now }: { task: Pick<Task, "dueOn" | "status" | "category">; now: number }): ReactNode {
+  if (task.dueOn === null) return null;
+  const late = overdue(task, now);
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap tabular-nums ${late ? "font-medium text-danger" : "text-muted"}`} title={late ? "Overdue" : "Due"}>
+      <Icon as={CalendarDays} size={12} />
+      {dayWords(task.dueOn)}
+      {late && <span className="sr-only">overdue</span>}
+    </span>
+  );
+}
+
+const LABEL_DOT: Record<LabelColor, string> = {
+  gray: "bg-label-gray", red: "bg-label-red", orange: "bg-label-orange", yellow: "bg-label-yellow", green: "bg-label-green",
+  teal: "bg-label-teal", blue: "bg-label-blue", purple: "bg-label-purple", pink: "bg-label-pink",
+};
+
+export function LabelDot({ color }: { color: LabelColor }): ReactNode {
+  return <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${LABEL_DOT[color]}`} />;
+}
+
+export function LabelChip({ label }: { label: Label }): ReactNode {
+  return (
+    <span className="inline-flex max-w-full min-w-0 shrink items-center gap-1 text-2xs text-muted">
+      <LabelDot color={label.color} />
+      <bdi className="truncate">{label.name}</bdi>
+    </span>
+  );
+}
+
+export function ProgressRing({ done, total, bare = false }: { done: number; total: number; bare?: boolean }): ReactNode {
+  const round = 2 * Math.PI * 5;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-muted tabular-nums" title={`${done} of ${total} subtasks done`}>
+      <svg viewBox="0 0 14 14" width={14} height={14} aria-hidden="true" className="-rotate-90">
+        <circle cx={7} cy={7} r={5} fill="none" strokeWidth={2} className="stroke-edge-strong/40" />
+        <circle cx={7} cy={7} r={5} fill="none" strokeWidth={2} strokeDasharray={`${(done / total) * round} ${round}`} className="stroke-brand" />
+      </svg>
+      {!bare && `${done}/${total}`}
+    </span>
+  );
+}
+
+export function ago(at: number): string {
+  const minutes = Math.round((Date.now() - at) / 60_000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+export function duration(ms: number): string {
+  return timeWords(Math.max(0, Math.round(ms / 1000)));
+}
+
+export function Modal({
+  title,
+  children,
+  footer,
+  onClose,
+  wide = false,
+  actions,
+  onSubmit,
+}: {
+  title: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+  actions?: ReactNode;
+  onSubmit?: () => void;
+}): ReactNode {
+  return (
+    <Dialog title={title} onClose={onClose} width={wide ? "lg" : "md"} tall={wide} {...(onSubmit === undefined ? {} : { onSubmit })}>
+      <DialogHead actions={actions} />
+      <DialogBody>{children}</DialogBody>
+      {footer !== undefined && <DialogFoot>{footer}</DialogFoot>}
+    </Dialog>
+  );
+}

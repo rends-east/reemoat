@@ -4,8 +4,6 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
-/** A loopback stand-in for a model endpoint: records what a harness sends and answers in the protocol it asked in. */
-
 export type ProbeProtocol = "messages" | "responses" | "chat";
 export type RequestKind = ProbeProtocol | "count_tokens" | "models" | "upgrade" | "other";
 
@@ -25,22 +23,16 @@ export interface Recorded {
   headers: Record<string, string>;
   body: unknown;
   bodyBytes: number;
-  /** What the recorder did with it, in words. */
   answered: string;
-  /** Whether the opaque reasoning blob handed out earlier came back, and whether it came back whole. */
   blob: "absent" | "identical" | "altered";
-  /** The harness hung up before the answer was complete. */
   clientClosedEarly: boolean;
 }
 
 export interface RecorderOptions {
-  /** One step per inference request, in arrival order; the last repeats. */
   script: readonly Step[];
-  /** The credential this probe handed the harness, so anything else on the wire is named as foreign. */
   bearer: string;
   blobBytes: number;
   countTokens: "ok" | "404";
-  /** Full request bodies are written here; they hold vendor prompts, so never under the repository. */
   dumpDir: string | null;
 }
 
@@ -54,7 +46,6 @@ export interface Recorder {
 
 const BLOB_MARK = "PROBEBLOB";
 
-/** Step grammar: text | thinking | error:<status> | cut | silent:<seconds>[:ping], each optionally *<count>. */
 export function parseScript(spec: string): Step[] {
   const steps: Step[] = [];
   for (const raw of spec.split(",")) {
@@ -82,7 +73,6 @@ export function parseScript(spec: string): Step[] {
 }
 
 export function makeBlob(bytes: number): string {
-  // Deterministic and base64-shaped, so a harness that validates the field's alphabet still carries it.
   const body = createHash("sha256").update("doorprobe").digest("base64").replace(/[^A-Za-z0-9]/g, "");
   let out = BLOB_MARK;
   while (out.length < bytes) out += body;
@@ -210,10 +200,8 @@ const CREDENTIAL_HEADERS = new Set([
   "x-goog-api-key",
 ]);
 
-/** A credential is reported by its shape and whether it is the probe's own; its value never leaves this function. */
 function maskHeaders(req: IncomingMessage, bearer: string): Record<string, string> {
   const out: Record<string, string> = {};
-  // rawHeaders, not headers: node keeps only the first of two authorization lines, and which one a harness sends first is the measurement.
   for (let i = 0; i + 1 < req.rawHeaders.length; i += 2) {
     const name = (req.rawHeaders[i] ?? "").toLowerCase();
     const value = req.rawHeaders[i + 1] ?? "";
@@ -568,7 +556,6 @@ function chatStream(model: string, thinking: boolean): string[] {
   ];
 }
 
-/** What one request said, in the fields a door decision turns on; prose is counted, never printed. */
 export function summarise(entry: Recorded): string[] {
   const lines: string[] = [];
   const body = (entry.body ?? {}) as Record<string, unknown>;

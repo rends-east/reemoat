@@ -23,9 +23,7 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
   const { SessionRegistry } = await import("../src/registry.js");
   const { hostGit } = await import("../src/git.js");
 
-  // `id` is a parameter: the fetch window is keyed on it and never given back, so a later section needing a real fetch uses a fresh id.
   const manifestWith = (scopes: string[], net: string[] = [], id = "p"): PluginManifest => {
-    // Contribution blocks ride their scopes, as `net`'s host list rides `net`, and any contribution needs api 5.
     const contributes: Record<string, unknown> = {};
     if (scopes.includes("harness")) {
       contributes["harnesses"] = [{ id: "h", name: "H", command: "hcli", args: ["acp"] }];
@@ -74,7 +72,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     }
   };
 
-  // One manifest swept over every method, so a method added without a `SCOPE_OF` entry is caught here.
   const nothing = manifestWith([]);
   const METHODS: [string, unknown][] = [
     ["sessions.list", {}],
@@ -98,7 +95,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     ["store.keys", {}],
     ["store.entries", {}],
     ["net.fetch", { url: "https://api.example.com/" }],
-    // Refused on a daemon with no asker wired: the scope gate runs ahead of the availability check.
     ["model.complete", { agent: "claude", prompt: "hi" }],
     ["model.list", { agent: "claude" }],
   ];
@@ -107,13 +103,11 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     if ((await codeOf(nothing, method, args)) !== "plugin_scope_denied") denied.push(method);
   }
   check("every method needs a scope, and a plugin with none reaches nothing", denied, []);
-  // No scope is inert: each one gates a method or is refused when its own contribution block is missing.
   const inert: string[] = [];
   for (const scope of PLUGIN_SCOPES) {
     const only = manifestWith([scope], scope === "net" ? ["api.example.com"] : []);
     let gatesCall = false;
     for (const [method, args] of METHODS) {
-      // Probed at an unlisted host: the allowlist runs after the gate, and a listed host would record a real request.
       const probe = method === "net.fetch" ? { url: "https://nowhere.invalid/" } : args;
       if ((await codeOf(only, method, probe)) !== "plugin_scope_denied") {
         gatesCall = true;
@@ -131,10 +125,8 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     PLUGIN_SCOPES.length === 8,
     `${METHODS.length} methods behind ${PLUGIN_SCOPES.length} scopes`,
   );
-  // The table mirrors the module-private `SCOPE_OF` by hand, so a new scoped method needs a row here and this count moved.
   check("and the sweep is the whole of that table", METHODS.length, 23);
 
-  // The plugin-side context must expose every method and ask the host for the one it is named for; host-side checks cannot see that half.
   {
     const { pluginContext } = await import("../src/plugins/context.js");
     const asked: string[] = [];
@@ -157,7 +149,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
         continue;
       }
       const before = asked.length;
-      // Three empty objects: every builder ignores or spreads its arguments, so this reaches the call whatever its signature.
       void (fn as (...args: unknown[]) => unknown)({}, {}, {});
       if (asked[before] !== method) misnamed.push(`${method} asked for ${asked[before] ?? "nothing"}`);
     }
@@ -197,7 +188,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     `${spray.filter((one) => one === "ok").length} of ${spray.length} allowed`,
   );
 
-  // `safeRelPath` refuses a typed `.git`; only the `probeRequestable` re-test refuses one reached through a symlink.
   {
     const tree = join(homedir(), ".reemoat-check-files");
     rmSync(tree, { recursive: true, force: true });
@@ -242,7 +232,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     rmSync(tree, { recursive: true, force: true });
   }
 
-  // A declared `content-length` is refused before a byte is read, an undeclared body while it is still arriving.
   {
     const fresh = manifestWith(["net"], ["late.example.com"], "late");
     answers = () =>
@@ -271,7 +260,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     );
     report("refused while it was still arriving", pulls > 0 && pulls < 64, `${pulls} chunks read`);
 
-    // `highWaterMark: 0`: the default strategy pulls once at construction, before any reader, which would break the zero-pull assertion.
     let declaredPulls = 0;
     answers = () =>
       new Response(
@@ -293,7 +281,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     );
     report("and its body was never pulled at all", declaredPulls === 0, `${declaredPulls} chunks read`);
 
-    // The fetch bound must fit the IPC channel once JSON-escaped; an all-quote body is the worst realistic escape.
     answers = () =>
       new Response('"'.repeat(MAX_PLUGIN_FETCH_BYTES), {
         status: 200,
@@ -310,7 +297,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
       `${wire} of ${MAX_PLUGIN_MESSAGE_BYTES} bytes`,
     );
 
-    // A string body sets no `content-length`, so one byte over reaches `readBounded` rather than the header check.
     answers = () => new Response("a".repeat(MAX_PLUGIN_FETCH_BYTES + 1), { status: 200 });
     check(
       "and one byte more than that is refused",
@@ -318,7 +304,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
       "response_too_large",
     );
 
-    // Control bytes escape to six characters, so a body inside the read bound can still overflow the channel and is refused here.
     answers = () =>
       new Response(String.fromCharCode(1).repeat(MAX_PLUGIN_FETCH_BYTES), { status: 200 });
     check(
@@ -330,7 +315,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     answers = () => new Response("hi", { status: 200 });
   }
 
-  // `agents.list` sits behind `sessions.read`: it is what a plugin needs before `sessions.create`.
   report(
     "asking what this machine could run needs only sessions.read",
     Array.isArray(await api.call(manifestWith(["sessions.read"]), "agents.list", {})),
@@ -340,7 +324,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
   check("a session this machine does not have", await codeOf(manifestWith(["sessions.read"]), "sessions.get", { id: "s_nope" }), "session_not_found");
   check("and an argument that is not a string", await codeOf(manifestWith(["sessions.read"]), "sessions.get", { id: 7 }), "bad_request");
 
-  // Each method is probed with each scope missing in turn; empty arguments make the probes that pass the gate fail on validation rather than act.
   const scopeNeededBy = async (method: string): Promise<string> => {
     const refused: string[] = [];
     for (const missing of PLUGIN_SCOPES) {
@@ -375,11 +358,9 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
     ["store.entries", "store"],
     ["net.fetch", "net"],
     ["model.complete", "model"],
-    // Not `sessions.read`: reading an agent's model list spawns that agent.
     ["model.list", "model"],
   ]);
 
-  // Through the registry's one door for a nickname, so a plugin is refused exactly where the route is (Q2.245).
   {
     const nicknamed = new SessionRegistry(
       new MemoryEventStore(),
@@ -414,7 +395,6 @@ process.stdout.write("\nwhat a plugin is allowed to ask the daemon for\n");
       ["invalid_nickname", "invalid_nickname"],
     );
     check("and none of those refusals changed it", nicknamed.get("s_plug_a")?.nickname, "alma");
-    // A cwd that is not there: a create that got past the nickname would fail as session_create_failed instead.
     check(
       "a create asking for one that is taken, or is not one, says so rather than failing as a create",
       [
@@ -433,7 +413,6 @@ process.stdout.write("\nasking an agent one question, and every way that is refu
     "../src/agentask.js"
   );
 
-  // Answers availability only and `launch` throws, so any case that got past the gate fails loudly.
   const runtimeWith = (agents: { id: string; available: boolean; loggedIn: boolean | null; hint?: string }[]): never =>
     ({
       availability: () =>
@@ -472,7 +451,6 @@ process.stdout.write("\nasking an agent one question, and every way that is refu
   );
   check("and nothing to ask at all", await codeOfAsk(runs, "claude", "   "), "model_prompt_empty");
 
-  // `loggedIn: null` must be attempted, not refused (Q7.99): `model_failed` from the throwing `launch` proves it passed the gate.
   const mixed = new AgentAskRuns({
     runtime: runtimeWith([
       { id: "claude", available: true, loggedIn: false },
@@ -494,24 +472,20 @@ process.stdout.write("\nasking an agent one question, and every way that is refu
     "install codex first",
   );
 
-  // The cap counts starts as well as live turns: `inFlight` includes `starting`, which is the expensive part.
   const slow = new AgentAskRuns({
     runtime: {
       availability: () => Promise.resolve([{ id: "claude", displayName: "claude", available: true, hint: null, loggedIn: true, lastStartRefusal: null }]),
       describe: () => ({ displayName: "claude", authHint: "" }),
       clientFileIo: false,
-      // Never resolves, so every accepted ask stays in `starting`.
       launch: () => new Promise(() => {}),
     } as never,
     cwd: tmp("ask-"),
   });
   const parked = Array.from({ length: MAX_CONCURRENT_ASKS }, () => slow.ask("claude" as never, "hi").catch(() => "parked"));
-  // Let each of them get past the availability await and into `starting`.
   await new Promise((resolve) => setTimeout(resolve, 20));
   check("one more than the machine will run at once", await codeOfAsk(slow, "claude"), "model_busy");
   check("and the cap counted the ones still starting", slow.inFlight, MAX_CONCURRENT_ASKS);
 
-  // The capability sweep queues for a slot while an ask is refused one: `model_busy` is reportable, a parked ask would hang.
   {
     const everyone = ["claude", "kimi", "codex", "opencode"];
     const stuck = new AgentAskRuns({
@@ -544,21 +518,18 @@ process.stdout.write("\nasking an agent one question, and every way that is refu
     check("a third one waits for a slot rather than being told the machine is busy", settled, "still waiting");
 
     check("while an ask on the same full machine is refused at once", await codeOfAsk(stuck, "opencode"), "model_busy");
-    // The queue is opt-in per call: a plugin's `model.list` is refused like an ask, since `MAX_CONCURRENT_ASKS` is a published bound.
     const listed = await stuck
       .models("opencode" as never)
       .then(() => "answered")
       .catch((error: unknown) => (error instanceof AgentAskError ? error.code : "other"));
     check("and a plugin's model list is refused rather than parked", listed, "model_busy");
 
-    // A shutdown wakes queued callers synchronously; not awaited, because these starts never resolve.
     const closingCaps = stuck.shutdown();
     check("and a shutdown wakes what was waiting, with a reason", await third, "model_unavailable");
     void held;
     void closingCaps;
   }
 
-  // Shutdown waits for asks still inside `Session.start`, or they would spawn after the drain and outlive the process.
   const closing = slow.shutdown();
   check("an ask arriving during shutdown is refused rather than started", await codeOfAsk(slow, "claude"), "model_unavailable");
   void parked;
@@ -568,7 +539,6 @@ process.stdout.write("\nasking an agent one question, and every way that is refu
 
 process.stdout.write("\nwhich model a one-shot ask runs on\n");
 {
-  // The daemon holds no model list: models are read off the agent's `session/new`, through a real `Session` over pipes.
   const acp = await import("@agentclientprotocol/sdk");
   const { LocalRuntime } = await import("../src/runtime/local.js");
   const { PassThrough } = await import("node:stream");
@@ -576,28 +546,21 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
     await import("../src/agentask.js");
   const { PLUGIN_INVOKE_TIMEOUT_MS } = await import("../src/plugins/runtime.js");
 
-  /** Every `session/set_config_option` the daemon sent, as it sent it. */
   const configured: { configId: string; value: unknown }[] = [];
   let opened = 0;
-  /** The capability cache is keyed on this, so moving it drives a CLI update without a CLI. */
   let stubVersion = "0.0.0";
-  /** What `agentCli` waits on; settled except where a cache hit must straddle a `forget`. */
   let cliGate: Promise<void> = Promise.resolve();
   let models = [
     { value: "opus", name: "Opus 5", description: "the big one" },
     { value: "haiku", name: "Haiku 4.5", description: null },
   ];
 
-  // Fresh pipes per launch: `dispose` ends the agent's stdin, so a shared pair works only once.
-  // Opt-in: only a prompt that never answers can be raced by a caller walking away.
   let hangPrompt = false;
-  // The output ceiling is charged as chunks arrive, so the answer is streamed in chunks.
   let sayBack: string[] = [];
   const speak = (): { toAgent: PassThrough; toClient: PassThrough } => {
     const toAgent = new PassThrough();
     const toClient = new PassThrough();
     const send = (message: unknown): boolean => toClient.write(`${JSON.stringify(message)}\n`);
-    /** A cancelled prompt is answered, as a real agent does, or every hanging case waits out the cancel grace. */
     let parked: unknown = null;
     let buffer = "";
     toAgent.on("data", (chunk: Buffer) => {
@@ -618,7 +581,6 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
             break;
           case acp.methods.agent.session.new:
             opened += 1;
-            // The model option is not first: controls are found by `category`, never by id or position.
             send({
               jsonrpc: "2.0",
               id,
@@ -682,7 +644,6 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
             send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
             break;
           case acp.methods.agent.session.cancel:
-            // `session/cancel` is a notification with no id to answer; it ends the held turn.
             if (parked !== null) {
               send({ jsonrpc: "2.0", id: parked, result: { stopReason: "cancelled" } });
               parked = null;
@@ -700,7 +661,6 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
     override describe(agent: AgentId): AgentLaunchConfig {
       return stubAgentConfig(agent);
     }
-    // A fixed CLI answer keeps the read hermetic; a fresh object per call makes the cache compare fields (`sameCli`).
     override async agentCli(): Promise<any> {
       await cliGate;
       return { path: "/stub/claude", version: stubVersion, source: "path" };
@@ -738,17 +698,14 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   );
   check("and it cost one agent to find out", opened, 1);
 
-  // Cached because an answer costs a spawn and a handshake; the spawn count is the negative control.
   const again = await runs.models("claude" as never);
   check("asking again spawns nothing", opened, 1);
   check("and answers the same thing", again.length, listed.length);
   report("the cache is a ceiling on staleness rather than for ever", MODELS_TTL_MS > 0, `${MODELS_TTL_MS}ms`);
 
-  // `model-picker` is not `model`: a build sending the category as the id would look right and be refused by every agent.
   await runs.ask("claude" as never, "hi", "haiku");
   check("a chosen model is sent as the option the agent named", configured, [{ configId: "model-picker", value: "haiku" }]);
 
-  // Left out, empty and whitespace all mean the agent's own default, swept rather than sampled.
   configured.length = 0;
   const spellings: [string, string | undefined][] = [
     ["left out", undefined],
@@ -762,7 +719,6 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   check("no model chosen, in any of its spellings, is refused", refused, []);
   check("and none of them sets anything", configured, []);
 
-  // null arrives only through a plugin's model.complete, where JSON spells an absent field that way too.
   {
     const { PluginApi } = await import("../src/plugins/api.js");
     const { parseManifest } = await import("../src/plugins/manifest.js");
@@ -807,13 +763,11 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   check("a model named by the words of the agent's name for it is that one, as a board role's is (Q2.281)", configured, [{ configId: "model-picker", value: "opus" }]);
   configured.length = 0;
 
-  // Validated against the live agent, never the cache: a CLI update can retire a model inside `MODELS_TTL_MS`.
   models = [{ value: "opus", name: "Opus 5", description: "the big one" }];
   const stale = await runs.models("claude" as never);
   check("the cache still believes the retired model exists", stale.map((one) => one.id), ["opus", "haiku"]);
   check("but using it is refused against what the agent says now", await codeOfAsk("haiku"), "model_unknown");
 
-  // A cache hit weighs the CLI build its list came from against the runtime's, so a new build is a fresh read (Q6.112).
   models = [
     { value: "opus", name: "Opus 5", description: "the big one" },
     { value: "opus-next", name: "Opus 6", description: "the new one" },
@@ -829,7 +783,6 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   await runs.models("claude" as never);
   check("and the new build's answer is held in its turn", opened - beforeMove, 1);
 
-  // A hit re-checks its entry after awaiting the runtime, so a `forget` landing inside it costs a read; forgetting another harness must not.
   const straddle = async (forgetting: () => void): Promise<number> => {
     let releaseCli = (): void => {};
     cliGate = new Promise<void>((resolve) => {
@@ -848,7 +801,6 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   check("nor across a forget of this harness alone", await straddle(() => runs.forget("claude" as never)), 1);
   check("while a forget of another harness leaves this one's list standing", await straddle(() => runs.forget("codex" as never)), 0);
 
-  // The output ceiling refuses rather than clips, and is met part way through a stream of small chunks.
   const chunk = "y".repeat(1_024);
   const chunksFor = (bytes: number): string[] => Array.from({ length: Math.ceil(bytes / chunk.length) }, () => chunk);
 
@@ -870,7 +822,6 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   );
   sayBack = [];
 
-  // Asserted as a pair over one window: a caller-set deadline fires and the default one must not be driver-sized.
   hangPrompt = true;
   const patience = 1_500;
   const settlesIn = async (waiting: InstanceType<typeof AgentAskRuns>): Promise<string> =>
@@ -891,19 +842,16 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   await impatient.shutdown();
   await defaulted.shutdown();
 
-  // `docs/PLUGINS.md` is the only place these bounds reach an author, so its sentences are held to the constants; wrapping is folded out first.
   const authors = readFileSync(new URL("../docs/PLUGINS.md", import.meta.url), "utf8").replace(/\n>?[ \t]*/g, " ");
   const published: [string, string][] = [
     ["what one ask may carry", `${MAX_ASK_PROMPT_BYTES / 1024} KiB of prompt, ${MAX_ASK_OUTPUT_BYTES / 1024} KiB back, ${ASK_TIMEOUT_MS / 1_000} s`],
     ["how many at once", `and ${MAX_CONCURRENT_ASKS} at a time for the whole machine`],
-    // An invocation's deadline against an ask's: the gap that makes awaiting a model call inside a hook stop the plugin.
     ["the gap between an invocation and an ask", `**${PLUGIN_INVOKE_TIMEOUT_MS / 1_000} seconds** to answer against this call's **${ASK_TIMEOUT_MS / 1_000}**`],
   ];
   for (const [name, sentence] of published) {
     report(`what PLUGINS.md says about ${name} is what this daemon does`, authors.includes(sentence), sentence);
   }
 
-  // A caller walking away must end the turn (`LivePlugin.hostCallsAbort`); the half-second deadline tells `model_cancelled` from `model_timeout`.
   const leaving = new AgentAskRuns({ runtime: new ModelPipes() as never, cwd: process.cwd(), timeoutMs: 500 });
   hangPrompt = true;
   const walkAway = new AbortController();
@@ -922,7 +870,6 @@ process.stdout.write("\nwhich model a one-shot ask runs on\n");
   hangPrompt = false;
   await leaving.shutdown();
 
-  // codex takes ~2s to exit after a capability read has its answer; the slot is the process, so it is held until then.
   {
     let exit = (): void => {};
     class SlowExit extends ModelPipes {
@@ -997,7 +944,6 @@ process.stdout.write("\na plugin that will not start, or will not answer\n");
                 options.onMessage({ t: "done", id: message.id, ok: true, value: { title: null, blocks: [] } }),
               );
             }
-            // Reports the write, as `ForkedPlugin` does; nothing here ever refuses one.
             return true;
           },
           stop() {
@@ -1073,7 +1019,6 @@ process.stdout.write("\na plugin that will not start, or will not answer\n");
     const { host, close } = await openWith(broken.runtime);
     const plugin = host.find("p");
     if (plugin === null) throw new Error("no plugin");
-    // Only supervised starts are charged: a read-scoped `view` re-read on a timer must not spend the budget (`StartIntent`).
     const launchedBefore = broken.launches();
     const codes: string[] = [];
     for (let i = 0; i < 5; i += 1) codes.push(await codeOf(plugin.invoke("view", "settings", {})));
@@ -1129,7 +1074,6 @@ process.stdout.write("\nhooks reaching a plugin\n");
   const { openStores } = await import("../src/store/sqlite.js");
   const { PLUGIN_HOOKS } = await import("../src/plugins/protocol.js");
 
-  /** Holds answers until released: `drain` is sequential, so holding the first parks it while the queue grows toward `MAX_HOOK_QUEUE`. */
   const scripted = (): {
     runtime: PluginRuntime;
     seen: () => { kind: string; hook: string; session: string; mark: number }[];
@@ -1192,7 +1136,6 @@ process.stdout.write("\nhooks reaching a plugin\n");
     }
   };
 
-  // `launch` throws on purpose: `create` announces before it starts, so this yields the real announcement and a real `session.ended`.
   class NoAgent extends LocalRuntime {
     override async availability(): Promise<AgentAvailability[]> {
       return [{ id: "kimi", displayName: "fake", available: true, installable: false, loggedIn: true, hint: null, lastStartRefusal: null }];
@@ -1258,7 +1201,6 @@ process.stdout.write("\nhooks reaching a plugin\n");
     [["hook", "session.created", "s_restored"]],
   );
 
-  // An update seeds again, as every freshly started child is offered what is already here; once-only work is the plugin's job.
   const seenBeforeUpdate = plugin.seen().length;
   const updated = await host.install({
     body: bodyOf(
@@ -1305,7 +1247,6 @@ process.stdout.write("\nhooks reaching a plugin\n");
     ],
   );
 
-  // A plugin's own create is not echoed back (the `origin` argument), or a `session.created` handler could create sessions without bound.
   const before = plugin.seen().length;
   await registry
     .create({ agent: "kimi", cwd: tmp("hooks-own-"), origin: "watcher" })
@@ -1313,10 +1254,8 @@ process.stdout.write("\nhooks reaching a plugin\n");
   await settle(() => plugin.seen().length);
   const echoed = plugin.seen().slice(before).map((one) => one.hook);
   check("a plugin is not told about the session it asked for itself", echoed.includes("session.created"), false);
-  // Its `session.ended` still arrives, a known gap: a handler creating on it still loops, bounded only by `SESSION_CREATE_BURST`.
   check("but it is still told that session ended, which the loop above does not close", echoed, ["session.ended"]);
 
-  // Hooks are summaries derived from the log, never forwarded `StoredEvent`s, so appending to the log is the honest driver.
   const restored = registry.get("s_restored");
   if (restored === undefined) throw new Error("the restored session vanished");
   const fromLog = plugin.seen().length;
@@ -1345,7 +1284,6 @@ process.stdout.write("\nhooks reaching a plugin\n");
     ["turn.ended", "permission.requested", "permission.resolved"],
   );
 
-  // A throwing subscriber is reported and kept: `observe` treats a recorded subscription as handled, so evicting it would end hooks for good.
   const realSnapshot = restored.snapshot.bind(restored);
   (restored as unknown as { snapshot: () => unknown }).snapshot = () => {
     throw new Error("a snapshot this driver broke");
@@ -1369,7 +1307,6 @@ process.stdout.write("\nhooks reaching a plugin\n");
     ["turn.ended"],
   );
 
-  // The hook queue drops the oldest and reports the count; `deliver` is called directly to drive the bound.
   const live = host.find("watcher");
   if (live === null) throw new Error("the plugin vanished");
   plugin.hold();
@@ -1386,7 +1323,6 @@ process.stdout.write("\nhooks reaching a plugin\n");
   plugin.release();
   await settle(() => plugin.seen().length);
   const delivered = plugin.seen().slice(beforeFlood).map((one) => one.mark);
-  // The first was taken by `drain` before anything queued, so no bound can reach it.
   check("the one already in flight was delivered", delivered[0], 1);
   const queued = delivered.slice(1);
   report(
@@ -1398,7 +1334,6 @@ process.stdout.write("\nhooks reaching a plugin\n");
     `${delivered.length} of 300 delivered, ${String(queued[0])}…${String(queued.at(-1))}`,
   );
 
-  // Concurrent invocations join one launch; without the memo the second would spend one of `MAX_PLUGIN_STARTS`.
   await live.stop();
   const launchedBefore = plugin.launches();
   const together = await Promise.all([

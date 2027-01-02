@@ -3,21 +3,16 @@ import { createServer, type Server } from "node:http";
 import type { MachineCatalogue, SystemId, SystemSignInPort } from "../../acp/systems.js";
 import { SignInError, type IdentityTransport, type SignInAttempt, type SignInFlow } from "./types.js";
 
-/** Long enough to read a consent page and type a password; a page left open past it ends nowhere. */
 const RUN_TTL_MS = 10 * 60 * 1000;
-/** The path a provider's page hands back on. OpenAI documents this one, and that only the port may vary (Q7.160). */
 const CALLBACK_PATH = "/auth/callback";
 
 export interface SignInRunView {
   id: string;
   system: SystemId;
   phase: "waiting" | "done" | "failed";
-  /** The page a person opens. The only part of an attempt a client is ever shown. */
   openUrl: string;
   expiresAt: number;
-  /** Why it failed, as a sentence. */
   message: string | null;
-  /** Who it signed in, once done. */
   account: string | null;
 }
 
@@ -39,7 +34,6 @@ export interface SignInRunsDeps {
   now?: () => number;
 }
 
-/** Sign-ins in flight: one per system, each with a listener on this computer where the provider's page hands back. */
 export class SystemSignInRuns {
   private readonly runs = new Map<string, Run>();
   private readonly now: () => number;
@@ -90,7 +84,6 @@ export class SystemSignInRuns {
 
     listener.on("request", (req, res) => {
       const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-      // The page arrives from a browser on this computer; a name rebound to this address sends another Host.
       if (req.method !== "GET" || url.pathname !== CALLBACK_PATH || req.headers.host !== `127.0.0.1:${port}`) {
         res.writeHead(404).end();
         return;
@@ -108,7 +101,6 @@ export class SystemSignInRuns {
     return run === undefined ? null : view(run);
   }
 
-  /** The address a browser on another computer was sent to and could not load, pasted here. A value, never a destination: only what the page handed back is read from it. */
   async redirected(id: string, pasted: string): Promise<SignInRunView | { refusal: string } | null> {
     const run = this.runs.get(id);
     if (run === undefined) return null;
@@ -144,7 +136,6 @@ export class SystemSignInRuns {
     if (run.phase !== "waiting") return;
     try {
       const tokens = await run.flow.complete(run.attempt, handedBack, this.deps.transport, this.now(), run.abort.signal);
-      // Asked again: the exchange took a network call, and a second callback or a timeout may have ended the run meanwhile.
       if ((run.phase as Run["phase"]) !== "waiting") return;
       this.deps.signIns.save(run.system, run.flow.id, tokens, run.startedBy);
       run.account = tokens.account;
@@ -161,7 +152,6 @@ export class SystemSignInRuns {
     clearTimeout(run.timer);
     if (phase === "failed") run.abort.abort();
     run.listener.close();
-    // Not at once: the page that handed back is still owed its answer on this connection.
     setTimeout(() => run.listener.closeAllConnections(), 1_000).unref();
   }
 }

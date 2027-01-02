@@ -2,29 +2,23 @@ import { ApiError } from "./http";
 
 export type AuthFailure = "credentials" | "disabled" | "expired" | "device_revoked";
 
-/** Keyed on the code, never the status. A transport failure is null; an unrecognised 401 still ends the session. */
 export function authFailure(error: unknown): AuthFailure | null {
   if (!ApiError.isApiError(error)) return null;
   if (error.status === 403) {
-    // user_disabled is the only 403 about the credential; forbidden and machine_revoked leave it good.
     return error.code === "user_disabled" ? "disabled" : null;
   }
   if (error.status !== 401) return null;
-  // A 401 about the body, such as a wrong current password from verifyCurrentPassword (which replaced proveSelf), is not about the credential.
   if (error.code === "invalid_password" || error.code === "invalid_login") return null;
   if (error.code === "session_expired") return "expired";
-  // device_revoked retires the stored device id as well, so it may not be folded into credentials, and session_revoked may not join it.
   if (error.code === "device_revoked") return "device_revoked";
   return "credentials";
 }
 
-/** Read from the body, since an ApiError carries no headers. null unless a positive finite number. */
 export function retryAfter(error: unknown): number | null {
   if (!ApiError.isApiError(error)) return null;
   const detail = error.detail as { retryAfterSeconds?: unknown } | null;
   const seconds = detail?.retryAfterSeconds;
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return null;
-  // Round up: coming back before the block lifts extends it.
   return Math.ceil(seconds);
 }
 
@@ -53,26 +47,14 @@ export function signedOutText(failure: AuthFailure): string {
   }
 }
 
-export const CONTROL_PLANE_UNREACHABLE = "Cannot reach the control plane.";
-
-/** A sign-in as somebody else in this account's window: the host refuses it and revokes the session, adopting nothing (Q1.651). */
-export class WrongAccount extends Error {
-  constructor() {
-    super("that sign-in belongs to a different account");
-    this.name = "WrongAccount";
-  }
-}
+export const CONTROL_PLANE_UNREACHABLE = "Cannot reach the server.";
 
 export function signInError(error: unknown): string {
-  if (error instanceof WrongAccount) {
-    return "That is a different account — add it from Add account, or remove this one.";
-  }
   if (!ApiError.isApiError(error)) {
     return `${CONTROL_PLANE_UNREACHABLE} This is not your password.`;
   }
   switch (error.code) {
     case "invalid_login":
-      // One sentence for every way in: splitting them would put account enumeration back.
       return "Those sign-in details do not match.";
     case "user_disabled":
       return "This account has been disabled.";
@@ -83,7 +65,6 @@ export function signInError(error: unknown): string {
   }
 }
 
-/** Deliberately not the password policy: a tightened policy must not disable the way to change a password. */
 export function signInReady(name: string, password: string): boolean {
   return name.trim().length > 0 && password.length > 0;
 }
@@ -114,7 +95,6 @@ export function passwordProblemText(problem: PasswordProblem): string {
   }
 }
 
-/** Unknown, spent and expired tokens must read the same. */
 export function linkError(error: unknown): string {
   if (!ApiError.isApiError(error)) return CONTROL_PLANE_UNREACHABLE;
   switch (error.code) {
@@ -141,7 +121,7 @@ export function registerError(error: unknown): string {
     case "name_taken":
       return "Somebody already has that name. Pick another.";
     case "registration_disabled":
-      return "This control plane does not accept new accounts.";
+      return "This server does not accept new accounts.";
     case "weak_password":
       return error.message;
     case "too_many_attempts":
@@ -153,7 +133,6 @@ export function registerError(error: unknown): string {
   }
 }
 
-/** One badge chosen by how stuck the person is; an unconfirmed address counts only on an instance with mail. */
 export type UserState = "disabled" | "no_password" | "temporary_password" | "unverified_email" | null;
 
 export function userState(
@@ -163,7 +142,6 @@ export function userState(
   if (user.disabled) return "disabled";
   if (!user.hasPassword) return "no_password";
   if (user.mustChangePassword === true) return "temporary_password";
-  // No address is not an unverified address.
   if (emailEnabled && typeof user.email === "string" && user.email.length > 0 && user.emailVerified !== true) {
     return "unverified_email";
   }
@@ -188,9 +166,14 @@ export function changePasswordError(error: unknown): string {
   switch (error.code) {
     case "invalid_password":
       return "That is not your current password.";
-    // The server's own sentence tells an older app to update; this one asks, so it only wants it typed.
     case "password_required":
       return "This needs your current password.";
+    case "proof_required":
+      return "Confirm it is you first.";
+    case "invalid_code":
+      return "That code was not accepted.";
+    case "passkey_failed":
+      return "That passkey was not accepted.";
     case "too_many_attempts":
       return tooManyAttemptsText(error);
     default:
@@ -198,7 +181,6 @@ export function changePasswordError(error: unknown): string {
   }
 }
 
-/** A server from before the route answers 404, said as what it is rather than as "not found". */
 export function deleteAccountError(error: unknown): string {
   if (!ApiError.isApiError(error)) return CONTROL_PLANE_UNREACHABLE;
   switch (error.code) {
@@ -208,12 +190,13 @@ export function deleteAccountError(error: unknown): string {
       return tooManyAttemptsText(error);
     case "last_admin":
       return "You are this server's only admin. Add another before deleting this account.";
+    case "sole_owner":
+      return "This account is the only owner of a workspace. Make somebody else an owner there first.";
     default:
       return error.status === 404 ? "This server cannot delete an account yet." : error.message;
   }
 }
 
-/** Only for an api_key credential: the listed prefix is the eight characters after rk_. */
 export function thisBrowsersKey(
   credential: { value: string; kind: "session" | "api_key" } | null,
   prefix: string,
@@ -239,33 +222,4 @@ export function orderKeys<K extends { createdAt: number; revokedAt: number | nul
   const live = keys.filter((key) => key.revokedAt === null).sort((a, b) => b.createdAt - a.createdAt);
   const dead = keys.filter((key) => key.revokedAt !== null).sort((a, b) => b.createdAt - a.createdAt);
   return [...live, ...dead];
-}
-
-/** Shown once: peek in a state initialiser, clear in an effect, so StrictMode can neither drop nor repeat it. */
-export const REVOKED_KEY_NOTICE = "reemoat.revokedKey";
-
-export function revokedKeyNotice(prefix: string): string {
-  return `Key rk_${prefix}… revoked. Sign in again.`;
-}
-
-export interface NoticeStorage {
-  getItem(name: string): string | null;
-  setItem(name: string, value: string): void;
-  removeItem(name: string): void;
-}
-
-export function rememberRevokedKey(storage: NoticeStorage, prefix: string): void {
-  storage.setItem(REVOKED_KEY_NOTICE, prefix);
-}
-
-/** The notice, if a revoke wrote one. Reading leaves it where it is. */
-export function peekRevokedKeyNotice(storage: NoticeStorage): string | null {
-  const prefix = storage.getItem(REVOKED_KEY_NOTICE);
-  if (prefix === null || prefix.length === 0) return null;
-  return revokedKeyNotice(prefix);
-}
-
-/** What consumes the notice: called once the value is in state, never before. */
-export function clearRevokedKeyNotice(storage: NoticeStorage): void {
-  storage.removeItem(REVOKED_KEY_NOTICE);
 }

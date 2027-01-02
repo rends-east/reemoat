@@ -1,33 +1,34 @@
-import { readFileSync } from "node:fs";
-import { approvalCode, keyFingerprint } from "@reemoat/protocol";
-import { DeviceNotApproved, MachineKeyChanged, ReemoatError, isUnreachable, reemoat, type ReemoatClient, type Task } from "./index.js";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import { Reemoat, ReemoatError, isUnreachable, pick, type Filter, type RunEvent, type Task, type TaskChange, type Workspace } from "./index.js";
+import { bridge } from "./mcp.js";
 
-// The one file in this package that prints. Exit codes are stable, so a script can branch on them.
-const EXIT = { ok: 0, refused: 1, usage: 2, approval: 3, keyChanged: 4, unreachable: 5, waitTimeout: 6 } as const;
+const EXIT = { ok: 0, refused: 1, usage: 2, unreachable: 5, waitTimeout: 6 } as const;
 
 const USAGE = `usage: reemoat <command>
 
-  machines                                      the machines this key reaches
-  machines trust <machine> --fingerprint <fp>   accept the key the server now names for one
-  task add --cwd <folder> --agent <agent> (--brief <text> | --brief-file <path|->)
-           [--title <t>] [--key <k>] [--start] [--assignee nobody|agent|you]
-           [--status ready|review|done | --column <id>] [--label <l>]... [--worktree auto|require|never] [--nickname <n>]
-  task list | get <id|key> | history <id>
-  task edit <id> [--title <t>] [--brief <text> | --brief-file <path|->] [--summary <s>] [--assignee <a>] [--agent <a>] [--cwd <f>] [--label <l>]...
-  task start <id> [--agent <a>] [--cwd <f>]
-  task move <id> (--to <column> | --exit <exit>) [--from <column>] [--stop]
-  task comment <id> (<text> | --text-file <path|->)
-  task rm <id>
-  task wait <id> --until <status|column|phase>[,…] [--timeout <seconds>] [--interval <seconds>]
-  board [--yaml] | board put <file|-> [--revision <n>]
-  device | device export | device rebind
+  workspaces | machines | agents | projects | members
+  task add --title <t> [--brief <text> | --brief-file <path|->] [--project <p>] [--assignee <who>] [--status <s>] [--priority <p>]
+           [--label <l>]... [--prop <name=value>]... [--parent <task>] [--due <YYYY-MM-DD>] [--key <idempotency key>] [--no-start]
+  task list [--status <s>[,…]] [--priority <p>] [--project <p>] [--assignee <who>] [--mine] [--label <l>]... [--prop <name=value>]... [--search <words> [--closed]]
+  task get <task> | history <task> | rm <task>
+  task edit <task> [--title <t>] [--brief <text> | --brief-file <path|->] [--project <p|none>] [--priority <p>] [--label <l>]...
+           [--prop <name=value>]... [--parent <task|none>] [--due <date|none>]
+  task move <task> --to <status>
+  task assign <task> <who>
+  task comment <task> (<text> | --text-file <path|->) [--reply <comment>]
+  task wait <task> --until <status|"run finished">[,…] [--timeout <seconds>] [--interval <seconds>]
+  run list <task> | show <run> [--follow] | cancel <run>
+  chat <agent> <text> [--chat <id>] [--wait] [--timeout <seconds>]
+  doc list | get <doc> | put <file|-> [--doc <doc>] [--title <t>] [--revision <n>]
+  file put <task> <path> | get <id> [-o <path|->]
+  mcp [--workspace <slug|id>]   the server's tools for a program that starts local tool servers: JSON-RPC on stdin and stdout
 
-  --machine <m>   (or REEMOAT_MACHINE) the machine, by its id or name     --json   answers and errors as JSON on stdout
+  --workspace <slug|id>  (or REEMOAT_WORKSPACE) needed only where you are in several     --json  answers and errors as JSON on stdout
 
-  REEMOAT_SERVER and REEMOAT_API_KEY are required. REEMOAT_AGENT names the default agent, REEMOAT_DEVICE_NAME what the
-  machine's device list calls this one, REEMOAT_DEVICE_KEY a device key held as a CI secret, REEMOAT_MACHINE_KEY the
-  machine's key ahead of first contact, REEMOAT_CLIENT_HOME where keys live. REEMOAT_URL reaches a daemon on this
-  computer over loopback instead (with REEMOAT_TOKEN, or a token from the key). Quote a ~ in --cwd: the machine expands it.`;
+  REEMOAT_SERVER (the address you sign in at) and REEMOAT_API_KEY (a key made in the app's settings) are required.
+  <task> is a key like ID-12, a number or an id. <who> is none, me, or a person, agent or squad by name, email or id
+  (person:, agent: and squad: say which).`;
 
 class Usage extends Error {}
 
@@ -36,14 +37,22 @@ interface Parsed {
   flags: Map<string, string[]>;
 }
 
-const BOOLEAN_FLAGS = new Set(["start", "stop", "json", "yaml", "help"]);
+const BOOLEAN_FLAGS = new Set(["json", "help", "mine", "closed", "no-start", "follow", "wait"]);
+const VALUE_FLAGS = new Set([
+  ...["workspace", "title", "brief", "brief-file", "project", "assignee", "status", "priority", "label", "prop", "parent", "due", "key"],
+  ...["to", "reply", "text-file", "until", "timeout", "interval", "search", "chat", "doc", "revision", "output"],
+]);
 
 function parse(argv: readonly string[]): Parsed {
   const positional: string[] = [];
   const flags = new Map<string, string[]>();
   for (let at = 0; at < argv.length; at++) {
-    const arg = argv[at]!;
-    if (!arg.startsWith("--") || arg === "--" || arg === "-") {
+    const arg = argv[at] === "-o" ? "--output" : (argv[at] as string);
+    if (arg === "--") {
+      positional.push(...argv.slice(at + 1));
+      break;
+    }
+    if (!arg.startsWith("--")) {
       positional.push(arg);
       continue;
     }
@@ -52,6 +61,7 @@ function parse(argv: readonly string[]): Parsed {
       flags.set(name, ["true"]);
       continue;
     }
+    if (!VALUE_FLAGS.has(name)) throw new Usage(`there is no --${name}`);
     const value = inline ?? argv[++at];
     if (value === undefined) throw new Usage(`--${name} needs a value`);
     flags.set(name, [...(flags.get(name) ?? []), value]);
@@ -59,24 +69,29 @@ function parse(argv: readonly string[]): Parsed {
   return { positional, flags };
 }
 
-function one(parsed: Parsed, name: string): string | undefined {
-  const values = parsed.flags.get(name);
-  return values === undefined ? undefined : values[values.length - 1];
+const one = (parsed: Parsed, name: string): string | undefined => parsed.flags.get(name)?.at(-1);
+const has = (parsed: Parsed, name: string): boolean => parsed.flags.has(name);
+
+function arg(parsed: Parsed, at: number, what: string): string {
+  const value = parsed.positional[at];
+  if (value === undefined || value.length === 0) throw new Usage(`name ${what}`);
+  return value;
 }
 
-function has(parsed: Parsed, name: string): boolean {
-  return parsed.flags.has(name);
-}
-
-function readText(path: string): string {
-  return readFileSync(path === "-" ? 0 : path, "utf8");
-}
+const readText = (path: string): string => readFileSync(path === "-" ? 0 : path, "utf8");
 
 function textOf(parsed: Parsed, inline: string, file: string): string | undefined {
   const given = one(parsed, inline);
   const path = one(parsed, file);
   if (given !== undefined && path !== undefined) throw new Usage(`--${inline} or --${file}, not both`);
   return path !== undefined ? readText(path) : given;
+}
+
+function seconds(parsed: Parsed, name: string): number | undefined {
+  const value = one(parsed, name);
+  if (value === undefined) return undefined;
+  if (!/^\d{1,6}$/.test(value)) throw new Usage(`--${name} is a number of seconds`);
+  return Number(value) * 1000;
 }
 
 const json = { on: false };
@@ -89,245 +104,283 @@ function note(text: string): void {
   if (!json.on) process.stderr.write(`${text}\n`);
 }
 
-function taskLine(task: Task): string {
-  return [task.id, task.status, task.column ?? "-", JSON.stringify(task.title)].join("  ");
+const plain = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
+const safe = (text: string): string => text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+const rows = <T>(list: readonly T[], line: (row: T) => string[], none: string): (() => string) => () => list.map((row) => line(row).map(plain).join("  ")).join("\n") || none;
+const taskLine = (task: Task): string[] => [task.key, task.status, task.priority, task.title];
+const shownTask = (task: Task): (() => string) => () => taskLine(task).map(plain).join("  ");
+
+function credentials(): { server: string; apiKey: string } {
+  const server = process.env["REEMOAT_SERVER"];
+  const apiKey = process.env["REEMOAT_API_KEY"];
+  if (!server) throw new Usage("set REEMOAT_SERVER to the address you sign in at");
+  if (!apiKey) throw new Usage("set REEMOAT_API_KEY to a key made in the Reemoat app's settings");
+  return { server, apiKey };
 }
 
-function machineOf(parsed: Parsed): string {
-  const machine = one(parsed, "machine") ?? process.env["REEMOAT_MACHINE"];
-  if (machine === undefined || machine.length === 0) throw new Usage("name the machine with --machine, or REEMOAT_MACHINE");
-  return machine;
-}
-
-function idOf(parsed: Parsed, at: number, what = "task"): string {
-  const id = parsed.positional[at];
-  if (id === undefined) throw new Usage(`name the ${what}`);
-  return id;
-}
-
-async function connect(parsed: Parsed): Promise<ReemoatClient> {
-  const env = process.env;
-  const server = env["REEMOAT_SERVER"] ?? env["REEMOAT_CP_URL"];
-  const apiKey = env["REEMOAT_API_KEY"] ?? env["REEMOAT_CP_KEY"];
-  if (server === undefined || server.length === 0) throw new Usage("set REEMOAT_SERVER to the address you sign in at");
-  if (apiKey === undefined || apiKey.length === 0) throw new Usage("set REEMOAT_API_KEY to a key made in the Reemoat app's settings");
-  const machine = one(parsed, "machine") ?? env["REEMOAT_MACHINE"];
-  const machineKey = env["REEMOAT_MACHINE_KEY"];
-  return await reemoat({
-    server,
-    apiKey,
-    ...(env["REEMOAT_CLIENT_HOME"] ? { home: env["REEMOAT_CLIENT_HOME"] } : {}),
-    ...(env["REEMOAT_DEVICE_KEY"] ? { deviceKey: env["REEMOAT_DEVICE_KEY"] } : {}),
-    ...(env["REEMOAT_DEVICE_NAME"] ? { deviceName: env["REEMOAT_DEVICE_NAME"] } : {}),
-    ...(machineKey && machine ? { machineKeys: { [machine]: machineKey } } : {}),
-    ...(env["REEMOAT_URL"] ? { localUrl: env["REEMOAT_URL"] } : {}),
-    ...(env["REEMOAT_URL"] && env["REEMOAT_TOKEN"] ? { localToken: env["REEMOAT_TOKEN"] } : {}),
-  });
+function connect(parsed: Parsed): Reemoat {
+  const { server, apiKey } = credentials();
+  const workspace = one(parsed, "workspace") ?? process.env["REEMOAT_WORKSPACE"];
+  return Reemoat.create({ server, apiKey, ...(workspace ? { workspace } : {}) });
 }
 
 async function run(argv: readonly string[]): Promise<number> {
   const parsed = parse(argv);
   json.on = has(parsed, "json");
-  const [command, verb] = parsed.positional;
+  const command = parsed.positional[0];
   if (command === undefined || has(parsed, "help")) {
     process.stdout.write(`${USAGE}\n`);
-    return command === undefined && !has(parsed, "help") ? EXIT.usage : EXIT.ok;
+    return has(parsed, "help") ? EXIT.ok : EXIT.usage;
   }
-
-  const r = await connect(parsed);
-  switch (command) {
-    case "machines": {
-      if (verb === "trust") {
-        const fingerprint = one(parsed, "fingerprint");
-        if (fingerprint === undefined) throw new Usage("--fingerprint is the one you compared with the machine's");
-        const machine = idOf(parsed, 2, "machine");
-        const trusted = await r.client.trust(machine, fingerprint);
-        out({ machine, fingerprint: trusted }, () => `${machine} is now reached on ${trusted}`);
-        return EXIT.ok;
-      }
-      const machines = await r.machines();
-      out({ machines }, () =>
-        machines
-          .map((row) => [row.id, JSON.stringify(row.name), row.relayOnline ? "online" : "offline", row.key === null ? "no key" : fingerprint(row.key)].join("  "))
-          .join("\n") || "(this key reaches no machine)",
-      );
-      return EXIT.ok;
-    }
-    case "task":
-      return await task(r, parsed, verb);
-    case "board": {
-      const machine = machineOf(parsed);
-      if (verb === "put") {
-        const file = idOf(parsed, 2, "file with the board's YAML, or - for stdin");
-        const revision = one(parsed, "revision");
-        if (revision !== undefined && !/^\d+$/.test(revision)) throw new Usage("--revision is the number `reemoat board` printed");
-        const put = await r.board.put(machine, readText(file), revision === undefined ? {} : { revision: Number(revision) });
-        out(put, () => (put.changed ? `the board is at revision ${put.revision}` : `unchanged, at revision ${put.revision}`));
-        return EXIT.ok;
-      }
-      const board = await r.board.get(machine);
-      note(`revision ${board.revision}`);
-      out(board, () => board.text.replace(/\n$/, ""));
-      return EXIT.ok;
-    }
-    case "device": {
-      if (verb === "rebind") {
-        await r.client.rebind();
-        out({ rebound: true }, () => "this API key is now bound to this installation's key; any other copy of it stops reaching machines");
-        return EXIT.ok;
-      }
-      const device = verb === "export" ? r.client.localDevice() : await r.client.deviceKey();
-      if (verb === "export") {
-        out({ REEMOAT_DEVICE_KEY: device.secret }, () => `REEMOAT_DEVICE_KEY=${device.secret}`);
-        note("keep it as a secret beside REEMOAT_API_KEY: whoever holds both is this device");
-        return EXIT.ok;
-      }
-      const key = new Uint8Array(Buffer.from(device.publicKey, "base64url"));
-      const shown = { publicKey: device.publicKey, approvalCode: approvalCode(key), fingerprint: keyFingerprint(key), apiKey: r.client.me.apiKey?.id ?? null };
-      out(shown, () => `approval code  ${shown.approvalCode}\nfingerprint    ${shown.fingerprint}\nbound to       ${shown.apiKey ?? "this API key"}`);
-      return EXIT.ok;
-    }
-    default:
-      throw new Usage(`no command ${JSON.stringify(command)}`);
+  const commands: Record<string, (w: Workspace, parsed: Parsed) => Promise<void>> = { machines, agents, projects, members, task, run: runs, chat, doc, file };
+  if (command === "mcp") {
+    const { server, apiKey } = credentials();
+    const workspace = one(parsed, "workspace") ?? process.env["REEMOAT_WORKSPACE"];
+    await bridge({ server, apiKey, ...(workspace ? { workspace } : {}), input: process.stdin, output: process.stdout });
+    return EXIT.ok;
   }
+  if (command === "workspaces") {
+    const list = await connect(parsed).workspaces();
+    out({ workspaces: list }, rows(list, (row) => [row.slug, row.id, row.role, row.name], "(no workspaces)"));
+    return EXIT.ok;
+  }
+  const serve = Object.hasOwn(commands, command) ? commands[command] : undefined;
+  if (serve === undefined) throw new Usage(`no command ${JSON.stringify(command)}`);
+  await serve(await connect(parsed).workspace(), parsed);
+  return EXIT.ok;
 }
 
-async function task(r: ReemoatClient, parsed: Parsed, verb: string | undefined): Promise<number> {
-  const machine = machineOf(parsed);
+async function machines(w: Workspace): Promise<void> {
+  const list = await w.machines();
+  out({ machines: list }, rows(list, (row) => [row.id, row.online ? "online" : "offline", row.name], "(no machines)"));
+}
+
+async function agents(w: Workspace): Promise<void> {
+  const list = await w.agents();
+  out({ agents: list }, rows(list, (row) => [row.id, row.online === true ? "online" : "offline", row.name], "(no agents)"));
+}
+
+async function projects(w: Workspace): Promise<void> {
+  const list = await w.projects();
+  out({ projects: list }, rows(list, (row) => [row.id, row.name], "(no projects)"));
+}
+
+async function members(w: Workspace): Promise<void> {
+  const list = await w.members();
+  out({ members: list }, rows(list, (row) => [row.userId, row.role, row.name, row.email ?? "-"], "(no members)"));
+}
+
+async function fields(w: Workspace, parsed: Parsed): Promise<TaskChange> {
+  const change: TaskChange = {};
+  const brief = textOf(parsed, "brief", "brief-file");
+  const title = one(parsed, "title");
+  const project = one(parsed, "project");
+  const priority = one(parsed, "priority");
+  const parent = one(parsed, "parent");
+  const due = one(parsed, "due");
+  if (title !== undefined) change.title = title;
+  if (brief !== undefined) change.description = brief;
+  if (priority !== undefined) change.priority = priority;
+  if (project !== undefined) change.projectId = project === "none" ? null : await w.projectId(project);
+  if (parent !== undefined) change.parentId = parent === "none" ? null : await w.tasks.id(parent);
+  if (due !== undefined) change.dueOn = due === "none" ? null : due;
+  if (has(parsed, "label")) change.labelIds = await w.labelIds(parsed.flags.get("label") as string[]);
+  if (has(parsed, "prop")) change.properties = await w.propertyValues(parsed.flags.get("prop") as string[]);
+  return change;
+}
+
+async function filtered(w: Workspace, parsed: Parsed): Promise<Task[]> {
+  const filter: Filter = {};
+  const status = parsed.flags.get("status");
+  const priority = one(parsed, "priority");
+  const project = one(parsed, "project");
+  const assignee = one(parsed, "assignee");
+  if (has(parsed, "mine") && assignee !== undefined) throw new Usage("--mine or --assignee, not both");
+  if (status !== undefined) filter.status = status.flatMap((value) => value.split(","));
+  if (priority !== undefined) filter.priority = priority;
+  if (project !== undefined) filter.projectId = await w.projectId(project);
+  if (has(parsed, "label")) filter.labelIds = await w.labelIds(parsed.flags.get("label") as string[]);
+  if (has(parsed, "prop")) filter.properties = await w.propertyValues(parsed.flags.get("prop") as string[]);
+  if (has(parsed, "mine")) filter.personId = (await w.me()).id;
+  if (assignee !== undefined) {
+    if (assignee === "none") throw new Usage("--assignee names who; `none` cannot be listed by");
+    for (const [key, value] of Object.entries(await w.assignee(assignee))) if (typeof value === "string") Object.assign(filter, { [key]: value });
+  }
+  const search = one(parsed, "search");
+  if (search === undefined) return w.tasks.list(filter);
+  const found = await w.tasks.search(search, { closed: has(parsed, "closed"), ...(filter.projectId === undefined ? {} : { projectId: filter.projectId }) });
+  const kept = new Set((await w.tasks.list(filter)).map((one) => one.id));
+  return found.filter((one) => kept.has(one.id));
+}
+
+async function task(w: Workspace, parsed: Parsed): Promise<void> {
+  const verb = parsed.positional[1];
   switch (verb) {
     case "add": {
-      const brief = textOf(parsed, "brief", "brief-file");
-      const cwd = one(parsed, "cwd");
-      const agent = one(parsed, "agent") ?? process.env["REEMOAT_AGENT"];
-      if (brief === undefined || brief.trim().length === 0) throw new Usage("--brief is the agent's first message");
-      if (cwd === undefined) throw new Usage("--cwd is the folder on the machine it runs in");
-      if (agent === undefined) throw new Usage("--agent names who runs it (or REEMOAT_AGENT)");
-      const worktree = one(parsed, "worktree");
+      const change = await fields(w, parsed);
+      if (change.title === undefined) throw new Usage("--title says what the task is");
       const assignee = one(parsed, "assignee");
       const status = one(parsed, "status");
-      const made = await r.tasks.create(machine, {
-        brief,
-        cwd,
-        agent,
-        ...optional("title", one(parsed, "title")),
-        ...optional("key", one(parsed, "key")),
-        ...optional("column", one(parsed, "column")),
-        ...optional("nickname", one(parsed, "nickname")),
-        ...(assignee === undefined ? {} : { assignee: assignee as "nobody" | "agent" | "you" }),
-        ...(status === undefined ? {} : { status: status as "ready" | "review" | "done" }),
-        ...(worktree === undefined ? {} : { worktree: worktree as "auto" | "require" | "never" }),
-        ...(parsed.flags.has("label") ? { labels: parsed.flags.get("label")! } : {}),
-        ...(has(parsed, "start") ? { start: true } : {}),
-      });
-      if (made.existing) note(`already there (key ${String(made.task.key)})`);
-      out(made, () => taskLine(made.task));
-      return EXIT.ok;
+      const key = one(parsed, "key");
+      const made = await w.tasks.create(
+        { ...change, title: change.title, ...(assignee === undefined ? {} : await w.assignee(assignee)), ...(status === undefined ? {} : { status }), ...(has(parsed, "no-start") ? { start: false } : {}) },
+        key === undefined ? {} : { key },
+      );
+      if (made.replayed === true) note("already there under that key");
+      return out(made, shownTask(made));
     }
     case "list": {
-      const listing = await r.tasks.listing(machine);
-      out(listing, () => listing.tasks.map(taskLine).join("\n") || "(no tasks)");
-      return EXIT.ok;
+      const list = await filtered(w, parsed);
+      return out({ tasks: list }, rows(list, taskLine, "(no tasks)"));
     }
     case "get": {
-      const found = await r.tasks.get(machine, idOf(parsed, 2));
-      out(found, () => `${taskLine(found)}${found.summary ? `\n${found.summary}` : ""}`);
-      return EXIT.ok;
+      const found = await w.tasks.get(arg(parsed, 2, "the task"));
+      return out(found, () => `${shownTask(found)()}${found.description ? `\n\n${safe(found.description)}` : ""}${found.run === null ? "" : `\n\nrun ${found.run.id}  ${found.run.status}`}`);
     }
     case "history": {
-      const history = await r.tasks.history(machine, idOf(parsed, 2));
-      out(history, () => JSON.stringify(history, null, 2));
-      return EXIT.ok;
+      const history = await w.tasks.history(arg(parsed, 2, "the task"));
+      return out(history, () => history.entries.map(entryLine).join("\n") || "(nothing yet)");
     }
     case "edit": {
-      const brief = textOf(parsed, "brief", "brief-file");
-      const change: Record<string, unknown> = {
-        ...optional("title", one(parsed, "title")),
-        ...optional("brief", brief),
-        ...optional("summary", one(parsed, "summary")),
-        ...optional("assignee", one(parsed, "assignee")),
-        ...optional("agent", one(parsed, "agent")),
-        ...optional("cwd", one(parsed, "cwd")),
-        ...(parsed.flags.has("label") ? { labels: parsed.flags.get("label") } : {}),
-      };
+      const ref = arg(parsed, 2, "the task");
+      const change = await fields(w, parsed);
       if (Object.keys(change).length === 0) throw new Usage("say what to change");
-      const edited = await r.tasks.update(machine, idOf(parsed, 2), change);
-      out(edited, () => taskLine(edited));
-      return EXIT.ok;
-    }
-    case "start": {
-      const started = await r.tasks.start(machine, idOf(parsed, 2), { ...optional("agent", one(parsed, "agent")), ...optional("cwd", one(parsed, "cwd")) });
-      out(started, () => taskLine(started.task));
-      return EXIT.ok;
+      const edited = await w.tasks.update(ref, change);
+      return out(edited, shownTask(edited));
     }
     case "move": {
+      const ref = arg(parsed, 2, "the task");
       const to = one(parsed, "to");
-      const exit = one(parsed, "exit");
-      if ((to === undefined) === (exit === undefined)) throw new Usage("name a column with --to, or an exit with --exit");
-      const moved = await r.tasks.move(machine, idOf(parsed, 2), {
-        ...optional("to", to),
-        ...optional("exit", exit),
-        ...optional("from", one(parsed, "from")),
-        ...(has(parsed, "stop") ? { stop: true } : {}),
-      });
-      out(moved, () => taskLine(moved));
-      return EXIT.ok;
+      if (to === undefined) throw new Usage("--to names the status");
+      const moved = await w.tasks.move(ref, to);
+      return out(moved, shownTask(moved));
+    }
+    case "assign": {
+      const ref = arg(parsed, 2, "the task");
+      const who = arg(parsed, 3, "who takes it, or none");
+      const changed = await w.tasks.update(ref, await w.assignee(who));
+      return out(changed, shownTask(changed));
     }
     case "comment": {
+      const ref = arg(parsed, 2, "the task");
       const path = one(parsed, "text-file");
-      const words = parsed.positional.slice(3).join(" ");
-      const text = path !== undefined ? readText(path) : words;
+      const text = path !== undefined ? readText(path) : parsed.positional.slice(3).join(" ");
       if (text.trim().length === 0) throw new Usage("say what the comment is");
-      const answer = await r.tasks.comment(machine, idOf(parsed, 2), text);
-      out(answer, () => "sent");
-      return EXIT.ok;
+      const reply = one(parsed, "reply");
+      const key = one(parsed, "key");
+      const posted = await w.tasks.comment(ref, text, { ...(reply === undefined ? {} : { replyTo: reply }), ...(key === undefined ? {} : { key }) });
+      return out(posted, () => posted.comment.id);
     }
     case "rm": {
-      const id = idOf(parsed, 2);
-      await r.tasks.delete(machine, id);
-      out({ deleted: id }, () => `deleted ${id}`);
-      return EXIT.ok;
+      const deleted = await w.tasks.delete(arg(parsed, 2, "the task"));
+      return out({ deleted }, () => `deleted ${deleted}`);
     }
     case "wait": {
-      const until = one(parsed, "until");
-      if (until === undefined) throw new Usage("--until names the statuses, columns or phases to wait for, comma-separated");
-      const timeout = seconds(parsed, "timeout");
-      const interval = seconds(parsed, "interval");
-      try {
-        const reached = await r.tasks.wait(machine, idOf(parsed, 2), {
-          until: until.split(",").map((one) => one.trim()).filter((one) => one.length > 0),
-          ...(timeout === undefined ? {} : { timeoutMs: timeout * 1000 }),
-          ...(interval === undefined ? {} : { intervalMs: interval * 1000 }),
-        });
-        if (reached.machine !== machine) note(`it is on ${reached.machine} now`);
-        out(reached, () => taskLine(reached.task));
-        return EXIT.ok;
-      } catch (error) {
-        if (error instanceof ReemoatError && error.code === "wait_timeout") {
-          report(error);
-          return EXIT.waitTimeout;
-        }
-        throw error;
-      }
+      const ref = arg(parsed, 2, "the task");
+      const until = (one(parsed, "until") ?? "").split(",").map((word) => word.trim()).filter((word) => word.length > 0);
+      if (until.length === 0) throw new Usage('--until names the statuses to wait for, or "run finished", comma-separated');
+      const timeoutMs = seconds(parsed, "timeout");
+      const intervalMs = seconds(parsed, "interval");
+      const reached = await w.tasks.wait(ref, { until, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(intervalMs === undefined ? {} : { intervalMs }) });
+      return out(reached, () => `${shownTask(reached)()}${reached.run === null ? "" : `\nrun ${reached.run.id}  ${reached.run.status}`}`);
     }
     default:
       throw new Usage(verb === undefined ? "say what to do with tasks" : `no task command ${JSON.stringify(verb)}`);
   }
 }
 
-function optional<K extends string>(name: K, value: string | undefined): { [P in K]?: string } {
-  return (value === undefined ? {} : { [name]: value }) as { [P in K]?: string };
+function entryLine(entry: Record<string, unknown>): string {
+  const comment = entry["comment"] as { text?: string; createdAt?: number; id?: string } | undefined;
+  if (comment !== undefined) return `${new Date(comment.createdAt ?? 0).toISOString()}  comment ${comment.id ?? ""}  ${plain(comment.text ?? "")}`;
+  return `${new Date(Number(entry["at"] ?? 0)).toISOString()}  ${plain(String(entry["kind"] ?? ""))}`;
 }
 
-function seconds(parsed: Parsed, name: string): number | undefined {
-  const value = one(parsed, name);
-  if (value === undefined) return undefined;
-  if (!/^\d+$/.test(value)) throw new Usage(`--${name} is a number of seconds`);
-  return Number(value);
+function eventLine(event: RunEvent): string {
+  const data = (event.data ?? {}) as Record<string, unknown>;
+  const said = [data["text"], data["title"], data["message"], data["status"]].find((value) => typeof value === "string" && value.length > 0);
+  return `${event.seq}  ${plain(event.kind)}${said === undefined ? "" : `  ${safe(said as string)}`}`;
 }
 
-function fingerprint(key: string): string {
-  const bytes = new Uint8Array(Buffer.from(key, "base64url"));
-  return bytes.length === 32 ? keyFingerprint(bytes) : "unreadable key";
+async function runs(w: Workspace, parsed: Parsed): Promise<void> {
+  const verb = parsed.positional[1];
+  if (verb === "list") {
+    const list = await w.runs.list(arg(parsed, 2, "the task"));
+    return out({ runs: list }, rows(list, (row) => [row.id, row.status, row.agentId, new Date(row.queuedAt).toISOString()], "(no runs)"));
+  }
+  if (verb === "cancel") {
+    const stopped = await w.runs.cancel(arg(parsed, 2, "the run"));
+    return out(stopped, () => `${stopped.id}  ${stopped.status}`);
+  }
+  if (verb !== "show") throw new Usage("run list <task> | show <run> [--follow] | cancel <run>");
+  const id = arg(parsed, 2, "the run");
+  if (has(parsed, "follow")) {
+    const timeoutMs = seconds(parsed, "timeout");
+    const done = await w.runs.follow(id, (event) => process.stdout.write(`${json.on ? JSON.stringify(event) : eventLine(event)}\n`), timeoutMs === undefined ? {} : { timeoutMs });
+    process.stdout.write(`${json.on ? JSON.stringify(done) : `${done.id}  ${done.status}`}\n`);
+    return;
+  }
+  const shown = await w.runs.get(id);
+  out(shown, () => [`${shown.id}  ${shown.status}`, ...(shown.error === null ? [] : [`${plain(shown.error.code)}: ${plain(shown.error.message)}`]), ...(shown.text ? [safe(shown.text)] : [])].join("\n"));
+}
+
+async function chat(w: Workspace, parsed: Parsed): Promise<void> {
+  const given = one(parsed, "chat");
+  const text = parsed.positional.slice(given === undefined ? 2 : 1).join(" ");
+  if (text.trim().length === 0) throw new Usage("chat <agent> <text>");
+  const agent = given === undefined ? pick(await w.agents(), arg(parsed, 1, "the agent"), "agent").id : null;
+  const sent = await w.chats.send(agent, text, given === undefined ? {} : { chat: given });
+  if (!has(parsed, "wait")) return out(sent, () => `chat ${sent.chatId}  run ${sent.run.id}  ${sent.run.status}`);
+  const timeoutMs = seconds(parsed, "timeout");
+  const answer = await w.chats.answer(sent.chatId, sent.run.id, timeoutMs === undefined ? {} : { timeoutMs });
+  if (answer.run.status !== "succeeded") {
+    throw ReemoatError.client(`run_${answer.run.status}`, answer.run.error?.message ?? `the run ${answer.run.status}`, { chatId: sent.chatId, run: answer.run });
+  }
+  note(`chat ${sent.chatId}`);
+  out({ chatId: sent.chatId, run: answer.run, text: answer.text }, () => safe(answer.text));
+}
+
+async function doc(w: Workspace, parsed: Parsed): Promise<void> {
+  const verb = parsed.positional[1];
+  if (verb === "list") {
+    const list = await w.docs.list();
+    return out({ docs: list }, rows(list, (row) => [String(row.number), row.id, row.title], "(no documents)"));
+  }
+  if (verb === "get") {
+    const found = await w.docs.get(arg(parsed, 2, "the document"));
+    return out(found, () => (found.content ?? "").replace(/\n$/, ""));
+  }
+  if (verb !== "put") throw new Usage("doc list | get <doc> | put <file|->");
+  const path = arg(parsed, 2, "the file, or - for stdin");
+  const content = readText(path);
+  const title = one(parsed, "title");
+  const target = one(parsed, "doc");
+  const revision = one(parsed, "revision");
+  if (revision !== undefined && !/^\d+$/.test(revision)) throw new Usage("--revision is the number a read answered");
+  const made =
+    target === undefined
+      ? await w.docs.create(title ?? (path === "-" ? "" : basename(path).replace(/\.(md|markdown|txt)$/i, "")), content)
+      : await w.docs.update(target, { content, ...(title === undefined ? {} : { title }), ...(revision === undefined ? {} : { revision: Number(revision) }) });
+  out(made, () => `${made.number}  ${made.id}  revision ${made.revision}`);
+}
+
+async function file(w: Workspace, parsed: Parsed): Promise<void> {
+  const verb = parsed.positional[1];
+  if (verb === "put") {
+    const ref = arg(parsed, 2, "the task");
+    const path = arg(parsed, 3, "the file");
+    const made = await w.files.put(ref, basename(path), readFileSync(path));
+    return out(made, () => `${made.id}  ${made.size}  ${plain(made.name)}`);
+  }
+  if (verb !== "get") throw new Usage("file put <task> <path> | get <id> [-o <path|->]");
+  const id = arg(parsed, 2, "the file's id");
+  const info = await w.files.info(id);
+  const given = one(parsed, "output");
+  const path = given ?? (basename(plain(info.name)).replace(/^\.+/, "") || info.id);
+  if (given === undefined && existsSync(path)) throw ReemoatError.client("file_exists", `${path} is already here`, null, "say where with -o");
+  const bytes = await w.files.download(id);
+  if (path === "-") return void process.stdout.write(bytes);
+  writeFileSync(path, bytes, given === undefined ? { flag: "wx" } : {});
+  out({ ...info, path }, () => path);
 }
 
 function report(error: ReemoatError): void {
@@ -335,8 +388,7 @@ function report(error: ReemoatError): void {
     process.stdout.write(`${JSON.stringify(error.toJSON(), null, 2)}\n`);
     return;
   }
-  process.stderr.write(`reemoat: ${error.message}\n`);
-  if (error instanceof DeviceNotApproved) process.stderr.write(`  Approval code  ${error.approvalCode}\n`);
+  process.stderr.write(`reemoat: ${plain(error.message)}\n`);
   if (error.remedy !== null) process.stderr.write(`  ${error.remedy}\n`);
 }
 
@@ -348,8 +400,7 @@ try {
     process.exitCode = EXIT.usage;
   } else if (error instanceof ReemoatError) {
     report(error);
-    process.exitCode =
-      error instanceof DeviceNotApproved ? EXIT.approval : error instanceof MachineKeyChanged ? EXIT.keyChanged : isUnreachable(error) ? EXIT.unreachable : EXIT.refused;
+    process.exitCode = error.code === "wait_timeout" ? EXIT.waitTimeout : isUnreachable(error) ? EXIT.unreachable : EXIT.refused;
   } else {
     process.stderr.write(`reemoat: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = EXIT.refused;

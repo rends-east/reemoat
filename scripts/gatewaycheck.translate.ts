@@ -3,12 +3,9 @@ import { encodeSse, sseDecoder } from "../src/gateway/sse.js";
 import { messagesToResponses } from "../src/gateway/translate/messages-to-responses.js";
 import type { SseEvent } from "../src/gateway/translate/types.js";
 
-// The translating half of gatewaycheck: Anthropic Messages in, OpenAI Responses out, against the vectors in vectors/gateway.
-
 type Check = (name: string, got: unknown, want: unknown) => void;
 type Json = Record<string, unknown>;
 
-/** An event with its data parsed, which is how a vector holds one. */
 interface Wire {
   event: string | null;
   data: Json;
@@ -33,7 +30,6 @@ function isObject(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Key order is nobody's contract, so a vector may be written in any. */
 function canon(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canon);
   if (!isObject(value)) return value;
@@ -52,7 +48,6 @@ function read(event: SseEvent): Wire {
   return { event: event.event, data: JSON.parse(event.data) as Json };
 }
 
-/** Every event pushed and then the end, which is all a caller ever does. */
 function translated(events: Wire[], model = MODEL): Wire[] {
   const one = translator.stream({ model });
   const out = events.flatMap((event) => one.push(sent(event)));
@@ -60,7 +55,6 @@ function translated(events: Wire[], model = MODEL): Wire[] {
   return out.map(read);
 }
 
-/** The same answer as bytes off a socket, one at a time. */
 function overTheWire(events: Wire[], newline: string, model = MODEL): Wire[] {
   const text = events.map((event) => encodeSse(sent(event))).join("");
   const decoder = sseDecoder();
@@ -78,7 +72,6 @@ function decoded(chunks: (string | Uint8Array)[]): SseEvent[] {
   return chunks.flatMap((chunk) => decoder.push(chunk));
 }
 
-/** What a harness's parser turns on: which event, which block, which kind of delta. Pings and values are left out. */
 function shape(events: Wire[]): string[] {
   return events
     .filter((event) => event.event !== "ping")
@@ -92,7 +85,6 @@ function shape(events: Wire[]): string[] {
     });
 }
 
-/** The shape without each event's keys, for a sequence written out by hand. */
 function outline(events: Wire[]): string[] {
   return shape(events).map((line) => line.slice(0, line.indexOf(" {")));
 }

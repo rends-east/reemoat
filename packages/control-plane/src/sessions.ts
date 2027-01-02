@@ -3,19 +3,12 @@ import { deviceRevoked } from "./devices.js";
 import { credentialMatches, keyPrefix, newId, newSessionToken } from "./keys.js";
 import { MAX_ADDRESS_CHARS } from "./net.js";
 
-/**
- * Telegram's default: a session ends after this long unused and never at an age, so `expires_at` moves with `last_seen_at` (Q1.663).
- * Disabling the user, a password change and signing out everywhere are all checked live on the next request.
- */
 export const SESSION_IDLE_MS = 180 * 24 * 60 * 60 * 1000;
 
-/** last_seen_at is written at most this often, so authentication does not cost an fsync per request. */
 export const LAST_SEEN_WRITE_INTERVAL_MS = 15 * 60 * 1000;
 
-/** At the cap the oldest session is revoked; a new sign-in is never refused. */
 export const MAX_SESSIONS_PER_USER = 10;
 
-// Compiled once per database: both run on every request that presents a session.
 interface AuthStatements {
   byPrefix: ReturnType<DatabaseSync["prepare"]>;
   touch: ReturnType<DatabaseSync["prepare"]>;
@@ -27,7 +20,6 @@ function statements(db: DatabaseSync): AuthStatements {
   let held = authStatements.get(db);
   if (held === undefined) {
     held = {
-      // Single-table on purpose: joined with devices, the bare revoked_at read would be the device's. deviceRevoked asks separately.
       byPrefix: db.prepare(
         "SELECT id, user_id, token_hash, revoked_at, expires_at, last_seen_at, device_id FROM user_sessions WHERE prefix = ?",
       ),
@@ -51,25 +43,21 @@ export interface SessionRow {
   deviceName: string | null;
 }
 
-/** What a sign-in said about itself. Recorded, never trusted. */
 export interface SessionOrigin {
   ip: string | null;
   userAgent: string | null;
 }
 
 export interface MintedSession {
-  /** The only time this value exists anywhere. Only its hash is stored. */
   token: string;
   id: string;
   expiresAt: number;
 }
 
-/** The eviction shares the insert's transaction, so a user at the cap never briefly holds one extra session. */
 export function mintSession(
   db: DatabaseSync,
   userId: string,
   origin: SessionOrigin,
-  /** Required on purpose: a session minted without a device escapes per-device revocation, so a caller must pass `null` explicitly. */
   deviceId: string | null,
   now = Date.now(),
 ): MintedSession {
@@ -85,7 +73,6 @@ export function mintSession(
           "ORDER BY created_at DESC",
       )
       .all(userId, now);
-    // Everything past the cap, counting the one about to be inserted.
     for (const row of live.slice(MAX_SESSIONS_PER_USER - 1)) {
       db.prepare("UPDATE user_sessions SET revoked_at = ? WHERE id = ?").run(now, String(row["id"]));
     }
@@ -121,7 +108,6 @@ export interface ResolvedSession {
   deviceId: string | null;
 }
 
-/** Reporting the reason is safe because reaching any refusal takes a real token; `device_revoked` tells the client to give up its stored device id. */
 export function resolveSession(
   db: DatabaseSync,
   presented: string,
@@ -134,7 +120,6 @@ export function resolveSession(
 
   for (const row of rows) {
     if (!credentialMatches(token, String(row["token_hash"]))) continue;
-    // Before the session's own refusals: revokeDevice also revokes the sessions, so a later check would never report device_revoked.
     const deviceId = row["device_id"] === null || row["device_id"] === undefined ? null : String(row["device_id"]);
     if (deviceId !== null && deviceRevoked(db, deviceId)) {
       return { ok: false, reason: "device_revoked" };
@@ -150,12 +135,9 @@ export function resolveSession(
 export function touchSession(db: DatabaseSync, sessionId: string, now = Date.now()): void {
   try {
     statements(db).touch.run(now, now + SESSION_IDLE_MS, sessionId, now - LAST_SEEN_WRITE_INTERVAL_MS);
-  } catch {
-    // Bookkeeping only. A busy database must not turn a valid request into a 500.
-  }
+  } catch {}
 }
 
-/** Idempotent: false when there was no live session to revoke. */
 export function revokeSession(db: DatabaseSync, sessionId: string, now = Date.now()): boolean {
   const changed = db
     .prepare("UPDATE user_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
@@ -163,7 +145,6 @@ export function revokeSession(db: DatabaseSync, sessionId: string, now = Date.no
   return changed.changes === 1;
 }
 
-/** `exceptId` spares the caller's own session on a password change; `null` revokes every one. */
 export function revokeAllSessions(
   db: DatabaseSync,
   userId: string,
@@ -184,7 +165,6 @@ export function revokeAllSessions(
 export function listSessions(db: DatabaseSync, userId: string, now = Date.now()): SessionRow[] {
   const rows = db
     .prepare(
-      // Every column qualified: devices shares id, created_at and revoked_at with user_sessions.
       "SELECT s.id, s.created_at, s.expires_at, s.last_seen_at, o.ip, o.user_agent, " +
         "s.device_id, d.name AS device_name FROM user_sessions s " +
         "LEFT JOIN user_session_origins o ON o.session_id = s.id " +
@@ -213,7 +193,6 @@ export function pruneSessions(db: DatabaseSync, now = Date.now()): number {
   const changed = db
     .prepare("DELETE FROM user_sessions WHERE expires_at <= ? OR (revoked_at IS NOT NULL AND revoked_at <= ?)")
     .run(now, cutoff);
-  // foreign_keys is OFF, so origins of deleted sessions are swept here by hand.
   db.exec("DELETE FROM user_session_origins WHERE session_id NOT IN (SELECT id FROM user_sessions)");
   return Number(changed.changes);
 }

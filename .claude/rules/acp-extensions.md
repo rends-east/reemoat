@@ -102,3 +102,7 @@ delegation map. `src/session.ts`: `onXaiQuestion`/`onXaiPlan`/`onXaiMcpElicit` a
 holds the measured requests verbatim, run through the real client with a stub grok;
 `scripts/daemoncheck.cursor-extensions.ts` cursor's five, a subagent routed home, and a
 `session/load` whose replay reaches nothing.
+
+## Easy to undo by accident
+
+- `splitAsyncTaskUpdates` pauses stdout only after whole frames; do not pause while a frame is still arriving, or the agent connection deadlocks.

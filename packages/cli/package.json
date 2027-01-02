@@ -1,8 +1,8 @@
 {
   "name": "@reemoat/cli",
-  "version": "0.16.0",
-  "description": "Create and move Reemoat tasks from your own scripts: an API key, a device key bound to it, and the same encrypted channel through the relay the app uses.",
-  "license": "AGPL-3.0-only",
+  "version": "0.20.0",
+  "description": "Reemoat from your own scripts: tasks, runs, chats, documents and files of a workspace, with a personal API key.",
+  "license": "Apache-2.0",
   "author": "rends-east",
   "repository": {
     "type": "git",
@@ -17,9 +17,5 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "types": "./src/index.ts",
-  "dependencies": {
-    "@reemoat/protocol": "workspace:*",
-    "ws": "^8.21.3"
-  }
+  "types": "./src/index.ts"
 }

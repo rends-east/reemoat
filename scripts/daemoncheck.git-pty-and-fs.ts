@@ -17,11 +17,9 @@ process.stdout.write("\ngit runs with the user's own configuration\n");
   ]);
 
   const env = gitEnv();
-  // Blanking the user's global config silently turns LFS content into pointer files on checkout.
   check("the user's global config is not blanked", env["GIT_CONFIG_GLOBAL"], undefined);
   check("nor is the system config suppressed", env["GIT_CONFIG_NOSYSTEM"], undefined);
 
-  // Still an allowlist: launched from a hook or a rebase exec, these must not retarget git at another repository.
   check(
     "no GIT_* name that retargets a command is passed through",
     ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"].filter(
@@ -50,14 +48,11 @@ process.stdout.write("\npty output sanitising\n");
 
 process.stdout.write("\nwhere a login client's cursor lands\n");
 {
-  // Drives the daemon's own readFrom: webcheck's copy of the arithmetic would stay green with this function deleted.
   check("a fresh read returns the whole buffer", readFrom("open https://x", 0, 0).chunk, "open https://x");
   check("and reports no gap", readFrom("open https://x", 0, 0).gap, false);
   check("a read from the end returns nothing new", readFrom("open https://x", 0, 14).chunk, "");
-  // Once the 64 KiB cap has trimmed the front, an old cursor is behind the window.
   check("a cursor behind the discarded prefix is a gap", readFrom("tail", 100, 40).gap, true);
   check("and is served the oldest output that survives", readFrom("tail", 100, 40).chunk, "tail");
-  // since === dropped is where the gap flag flips; the (100,100) and (100,99) pairs pin the boundary itself.
   check("a cursor on the oldest surviving byte is not a gap", readFrom("tail", 100, 100).gap, false);
   check("and is served the whole of what survives", readFrom("tail", 100, 100).chunk, "tail");
   check("while one byte behind it is a gap", readFrom("tail", 100, 99).gap, true);
@@ -66,7 +61,6 @@ process.stdout.write("\nwhere a login client's cursor lands\n");
   check("and reads only what follows it", readFrom("tail", 100, 102).chunk, "il");
 }
 
-// A declined fs capability must be refused, not merely unadvertised: the handlers run in the daemon's own process.
 process.stdout.write("\nthe fs capability, enforced rather than announced\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
@@ -138,11 +132,9 @@ process.stdout.write("\nthe fs capability, enforced rather than announced\n");
     const client = await AcpClient.launch(
       { id: "kimi", displayName: "fake", command: "fake", args: [], env: {}, authHint: "", inSessionCwd: false },
       agent.process as never,
-      // No auth method: a real id sends an authenticate the fake agent never answers, stalling on AUTHENTICATE_TIMEOUT_MS.
       { ...options, authMethod: null },
     );
 
-    // Both sent regardless of what was advertised — which is the entire point.
     agent.toClient.write(
       `${JSON.stringify({
         jsonrpc: "2.0",
@@ -151,8 +143,6 @@ process.stdout.write("\nthe fs capability, enforced rather than announced\n");
         params: { sessionId: "s_nope", path: "/etc/reemoat-probe", content: "x" },
       })}\n`,
     );
-    // 9002 is the answerable shape; 9003-9005 are the three this client refuses
-    // even when the capability is granted.
     const probes: Record<number, Record<string, unknown>> = {
       9002: {
         mode: "form",
@@ -188,7 +178,6 @@ process.stdout.write("\nthe fs capability, enforced rather than announced\n");
       }
       return null;
     };
-    // -32601 is "method not found": indistinguishable from a client that never implemented it, by intent.
     refused = answerTo(9001)?.["error"]?.code === -32601;
     elicitationRefused = answerTo(9002)?.["error"]?.code === -32601;
     const codeFor = (id: number): number | undefined => answerTo(id)?.["error"]?.code;
@@ -208,10 +197,8 @@ process.stdout.write("\nthe fs capability, enforced rather than announced\n");
     readTextFile: true,
     writeTextFile: true,
   });
-  // Routed to session.ts, so refused as invalid_params (no session) and never as method_not_found.
   check("and does not refuse it as unimplemented", allowed.refused, false);
 
-  // Declining is an absence: ACP has no form false, and without elicitation.form claude's adapter strips AskUserQuestion.
   check("a declining daemon advertises no elicitation capability at all", declined.caps["elicitation"], undefined);
   check("and refuses a question the agent asks anyway", declined.elicitationRefused, true);
   check("granting it advertises form mode", allowed.caps["elicitation"], { form: {} });
@@ -222,12 +209,10 @@ process.stdout.write("\nthe fs capability, enforced rather than announced\n");
   );
   check("and the question is not refused as unimplemented", allowed.elicitationRefused, false);
 
-  // -32602, not -32601: the method exists. An error rather than a decline, because nobody declined.
   check("url mode is refused even when the capability is granted", allowed.codeFor(9003), -32602);
   check("so is a mode this client has never heard of", allowed.codeFor(9004), -32602);
   check("and so is a question scoped to a request rather than a session", allowed.codeFor(9005), -32602);
 
-  // Without subagent-transcript the adapter runs with forwardSubagentText off: a log budget choice, so the _meta bag is asserted whole.
   check("exactly one capability extension is advertised, and it is named", allowed.caps["_meta"], {
     jetbrains: { air: { version: 1, capabilities: ["asyncTasks"] } },
   });
@@ -237,7 +222,6 @@ process.stdout.write("\nthe fs capability, enforced rather than announced\n");
     undefined,
   );
 
-  // The adapter silently ignores an AIR declaration it refuses; nativeSubagentSessions stays out, or a subagent's permission is addressed to a child session id the client refuses.
   const air = (
     (allowed.caps["_meta"] as Record<string, unknown> | undefined)?.["jetbrains"] as
       | Record<string, unknown>
@@ -264,7 +248,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
     }
   };
 
-  // claude's AskUserQuestion shape: a titled single-select plus the adapter's own free-text "Other" box.
   const ask = toElicitationForm({
     type: "object",
     properties: {
@@ -301,7 +284,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
     ],
   );
 
-  // codex-acp's shape for the same question: different key names and _meta, same projection, since nothing here reads a field name.
   const codexAsk = toElicitationForm({
     type: "object",
     required: [],
@@ -341,7 +323,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
     ],
   );
 
-  // Both agents keep the free-text answer over the selection (claude's applyAskElicitationResponse, codex's convertUserInputResponse).
   check(
     "both agents' free-text boxes say which question they answer",
     [
@@ -432,7 +413,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
       field?.options?.[0]?.description === "d".repeat(1_000)
     );
   })(), true);
-  // An empty string projects to null: the web client's askTitle falls through to its next source only on null.
   check("but an empty string is still an absence", (() => {
     const blank = toElicitationForm({
       type: "object",
@@ -446,7 +426,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
   });
   check("and so is a schema with nothing in it at all", toElicitationForm(null).fields.length, 0);
 
-  // Every refusal names its cap: handleAskUserQuestion turns the error into a deny the model reads.
   const wideField: Record<string, unknown> = {};
   for (let i = 0; i < 40; i += 1) wideField[`f${i}`] = { type: "string" };
   check(
@@ -488,7 +467,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
     true,
   );
 
-  // Empty options must project to null: the client draws free text on an empty list while validateElicitationContent refuses every value.
   check(
     "an empty enum on a string is free text, not a choice of nothing",
     toElicitationForm({ type: "object", properties: { a: { type: "string", enum: [] } } } as never).fields[0]?.options,
@@ -526,7 +504,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
     check("false is a value, not an absence", codes({ b: false }), []);
     check("too few choices", codes({ m: ["us"] }), ["too_few"]);
     check("a choice the form never offered", codes({ m: ["us", "nz"] }), ["not_an_option"]);
-    // Inverse of the client's elicitationAnswer, which dedupes; webcheck pins that half.
     check("a repeated choice is refused here, where the client collapses it", codes({ m: ["us", "us"] }), ["duplicate"]);
     check("and a well-formed answer to every kind is accepted", codes({ n: 15, b: true, m: ["us", "eu"] }), []);
   }
@@ -552,7 +529,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
     refusalFrom({ type: "object", properties: heavy })?.includes("bytes"),
     true,
   );
-  // With MAX_ELICITATION_DESCRIPTION_CHARS gone, the byte backstop is the only bound on one long string.
   check(
     "and one enormous string meets the same backstop the thousand small ones do",
     refusalFrom({
@@ -563,7 +539,6 @@ process.stdout.write("\nwhat a form is allowed to be\n");
   );
 }
 
-// message rides beside the form, so the form's byte backstop never weighs it: bounded by its own clip, asserted here and at the call site.
 process.stdout.write("\nwhat an agent's question is allowed to say\n");
 {
   const { clipElicitationMessage } = await import("../src/session.js");
@@ -575,7 +550,6 @@ process.stdout.write("\nwhat an agent's question is allowed to say\n");
   check("and so does the longest prose this machine's log has ever carried", clipElicitationMessage(longest), longest);
   check("a question right at the cap is untouched", clipElicitationMessage("q".repeat(4_096)).length, 4_096);
 
-  // clip counts UTF-16 units while the frame ceiling is UTF-8 bytes, so weigh the all-astral worst case.
   const cut = clipElicitationMessage("z".repeat(1_000_000));
   check("one over it is cut rather than carried", cut.length <= 4_096, true);
   check("and says so where somebody reading it can see", cut.endsWith("]"), true);
@@ -586,10 +560,8 @@ process.stdout.write("\nwhat an agent's question is allowed to say\n");
     Buffer.byteLength(astral, "utf8") < 32 * 1024,
     true,
   );
-  // Typed as a string, but agent-supplied JSON at runtime.
   check("an agent that sends no message at all leaves no hole", clipElicitationMessage(undefined as never), "");
 
-  // Comment-stripped, so a docblock quoting the call cannot keep this green over a deleted call site.
   const sessionSrc = readFileSync(new URL("../src/session.ts", import.meta.url), "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/\/\/[^\n]*/g, "");

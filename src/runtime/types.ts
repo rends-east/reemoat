@@ -10,6 +10,11 @@ export type Liveness = "alive" | "dead" | "unknown";
 
 export type { AgentHandle } from "../events.js";
 
+export interface RunLaunch {
+  env: Record<string, string>;
+  args: string[];
+}
+
 export interface AgentProcess {
   readonly stdin: Writable;
   readonly stdout: Readable;
@@ -24,7 +29,6 @@ export interface AgentProcess {
 
   endStdin(): void;
 
-  /** Signals the whole process group, or the adapter's CLI child is stranded; never throws. */
   kill(signal: NodeJS.Signals): Promise<void>;
 }
 
@@ -50,12 +54,12 @@ export interface AgentAvailability {
   displayName: string;
   available: boolean;
   hint: string | null;
-  /** Only a built-in's missing CLI, which the installer can fix. */
   installable: boolean;
   loggedIn: boolean | null;
   lastStartRefusal: StartRefusal | null;
   label?: string;
   contributedBy?: { pluginId: string; pluginName: string };
+  proven?: "handshake" | "none";
 }
 
 export interface ReapDecision {
@@ -78,31 +82,27 @@ export interface SessionRuntime {
   describe(agent: AgentId): AgentLaunchConfig;
 
   agentCli(agent: AgentId): Promise<AgentCliChoice | null>;
+  cliLaunch?(agent: AgentId): Promise<{ command: string; env: NodeJS.ProcessEnv } | null>;
 
   availability(): Promise<AgentAvailability[]>;
 
   forgetAvailability(): void;
+  onForgotten?(listener: () => void): () => void;
 
-  /** Only on ACP auth_required at start, never on a mid-session authentication_failed (Q7.99). */
   noteStartRefusal(agent: AgentId, message: string, routed: boolean): void;
 
   forgetStartRefusal(agent?: AgentId): void;
 
-  /** extra is daemon-table routing and the reemoat server's bearer, never a harness credential; routed omits the harness's own credentials; cwd is used only where the harness asks for it. */
-  launch(agent: AgentId, extra?: NodeJS.ProcessEnv, routed?: boolean, cwd?: string): Promise<AgentProcess>;
+  launch(agent: AgentId, extra?: NodeJS.ProcessEnv, routed?: boolean, cwd?: string, run?: RunLaunch | null): Promise<AgentProcess>;
 
-  /** Null when no key is present: an id selects API-key auth and breaks a CLI login (Q6.110). */
   authMethod(agent: AgentId, routed?: boolean): string | null;
 
   systemSecret(system: SystemId): string | null;
 
-  /** A sentence where nothing on this machine could sign a request for the system; null where something can. */
   systemMissing(system: SystemId): string | null;
 
-  /** A loopback address and a credential good for one agent process, standing for a system; null where no gateway runs. */
   openRoute(spec: GrantSpec): GatewayGrant | null;
 
-  /** A directory of this daemon's that a harness's door may fill: one per session where a key is given, else one for the harness. */
   doorHome(agent: AgentId, sessionKey: string | null): string;
 
   login(agent: AgentId): Promise<LoginProcess | null>;

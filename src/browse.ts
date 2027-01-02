@@ -6,7 +6,6 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:pa
 import { atOrUnderResolved, containedInResolved, expandHome } from "./paths.js";
 import {
   attempt,
-  DESCRIBE_TIMEOUT_MS,
   stallKeyFor,
   probeContext,
   type ProbeContext,
@@ -16,14 +15,11 @@ import { describeError } from "./http.js";
 
 export { forgetStalled, isStalled, probeExists, type ProbeOptions } from "./stall.js";
 
-// The roots confine browsing only, never cwd, since the agent runs as this uid: GET /fs/list is confined, resolveCwd and makeDir are not.
-
 export type PathErrorCode =
   | "invalid_path"
   | "not_found"
   | "not_a_directory"
   | "outside_roots"
-  /** Known not to answer: refused rather than attempted, since attempting costs a threadpool slot for good. */
   | "unresponsive";
 
 export class PathError extends Error {
@@ -57,7 +53,6 @@ export interface BrowseOptions extends ProbeOptions {
 
 
 
-/** Resolves REEMOAT_ROOTS (PATH-style, default home), dropping non-directories; realpath'd so withinRoots compares resolved paths. */
 export function resolveRoots(spec: string | undefined): string[] {
   const raw = (spec ?? "").split(delimiter).filter((entry) => entry.trim().length > 0);
   const candidates = raw.length > 0 ? raw : [homedir()];
@@ -66,9 +61,7 @@ export function resolveRoots(spec: string | undefined): string[] {
     try {
       const real = realpathSync(expandHome(candidate.trim()));
       if (statSync(real).isDirectory() && !roots.includes(real)) roots.push(real);
-    } catch {
-      // Unreadable or missing — not worth failing startup over.
-    }
+    } catch {}
   }
   return roots.length > 0 ? roots : [homedir()];
 }
@@ -83,7 +76,6 @@ export function resolveRoots(spec: string | undefined): string[] {
 
 
 
-/** Async and bounded throughout: every path is caller-named, and a stalled mount must not block the event loop. */
 export async function listDirs(path: string | null, options: BrowseOptions): Promise<DirListing> {
   const { roots, showHidden } = options;
   const ctx = await probeContext(options);
@@ -103,7 +95,6 @@ export async function listDirs(path: string | null, options: BrowseOptions): Pro
     throw new PathError("outside_roots", `${path} is outside REEMOAT_ROOTS`);
   }
 
-  // Bounded: NFS answers realpath from its cache while READDIR and GETATTR go to the server.
   const target = stallKeyFor(real, ctx.mounts);
   const opened = await attempt(target, ctx, async () =>
     (await stat(real)).isDirectory() ? readdir(real, { withFileTypes: true }) : null,
@@ -122,7 +113,6 @@ export async function listDirs(path: string | null, options: BrowseOptions): Pro
     candidates.push({ full: join(real, dirent.name), name: dirent.name, link: dirent.isSymbolicLink() });
   }
 
-  // Links are followed async and bounded: a link into a stalled mount must not block the event loop.
   const wanted = (
     await Promise.all(
       candidates.map(async (entry) => {
@@ -140,7 +130,6 @@ export async function listDirs(path: string | null, options: BrowseOptions): Pro
   return { path: real, parent: atRoot ? null : dirname(real), roots, entries };
 }
 
-// The stall is keyed by the link, not its target, because resolving the target is the call that hangs.
 async function follow(link: string, ctx: ProbeContext): Promise<string | null> {
   const target = stallKeyFor(link, ctx.mounts);
   const answer = await attempt(target, ctx, () =>
@@ -153,7 +142,6 @@ async function follow(link: string, ctx: ProbeContext): Promise<string | null> {
 
 
 
-/** Accepts ~ and requires an existing absolute directory; deliberately not confined to the roots. */
 export async function resolveCwd(input: string, options: ProbeOptions = {}): Promise<string> {
   const expanded = expandHome(input.trim());
   if (expanded.length === 0) throw new PathError("invalid_path", "cwd must not be empty");
@@ -162,7 +150,6 @@ export async function resolveCwd(input: string, options: ProbeOptions = {}): Pro
   }
   const ctx = await probeContext(options);
   const real = await resolveExistingAsync(expanded, ctx);
-  // Bounded too: on NFS the stat can hang after realpath answered from cache. Errors become null so only PathError escapes.
   const answer = await attempt(stallKeyFor(real, ctx.mounts), ctx, () =>
     stat(real).then(
       (info) => info.isDirectory(),
@@ -181,9 +168,7 @@ export async function resolveCwd(input: string, options: ProbeOptions = {}): Pro
   return real;
 }
 
-/** Bounded realpath; a timeout is remembered as stalled, so the next caller is refused before spending a slot. */
 async function resolveExistingAsync(path: string, ctx: ProbeContext): Promise<string> {
-  // Normalized first: the stall key is compared as a string, and each unnormalized spelling would probe afresh and leak a slot.
   const normalized = resolve(path);
   const target = stallKeyFor(normalized, ctx.mounts);
 
@@ -211,7 +196,6 @@ function withinRoots(resolvedPath: string, roots: string[]): boolean {
   return roots.some((root) => atOrUnderResolved(resolvedPath, root));
 }
 
-/** Both answers are bounded by {@link DESCRIBE_TIMEOUT_MS}; a timeout degrades to entries null and isGitRepo false. */
 async function describe(path: string, name: string, ctx: ProbeContext): Promise<DirEntry> {
   const degraded: DirEntry = { name, path, isGitRepo: false, entries: null };
   const target = stallKeyFor(path, ctx.mounts);
@@ -219,7 +203,6 @@ async function describe(path: string, name: string, ctx: ProbeContext): Promise<
     const [count, git] = await Promise.all([
       readdir(path).then(
         (items) => items.length,
-        // One unreadable directory deep in ~/Library must not fail the listing.
         () => null,
       ),
       stat(join(path, ".git")).then(
@@ -232,8 +215,7 @@ async function describe(path: string, name: string, ctx: ProbeContext): Promise<
   return answer.answered ? answer.value : degraded;
 }
 
-/** Creates exactly one directory: name must be a single segment, and nothing is created recursively. */
-export async function makeDir(parent: string, name: string, options: ProbeOptions = {}): Promise<string> {
+export async function makeDir(parent: string, name: string): Promise<string> {
   const trimmed = name.trim();
   if (trimmed.length === 0) throw new PathError("invalid_path", "a folder needs a name");
   if (trimmed === "." || trimmed === "..") {
@@ -243,11 +225,10 @@ export async function makeDir(parent: string, name: string, options: ProbeOption
     throw new PathError("invalid_path", "a folder name cannot contain a path separator");
   }
 
-  const base = await resolveCwd(parent, options);
+  const base = await resolveCwd(parent);
   const target = join(base, trimmed);
 
-  // Bounded: mkdir is an RPC no cache can serve, so it can hang after realpath and stat answered.
-  const ctx = await probeContext(options);
+  const ctx = await probeContext({});
   const key = stallKeyFor(base, ctx.mounts);
   const made = await attempt(key, ctx, () =>
     mkdir(target).then(

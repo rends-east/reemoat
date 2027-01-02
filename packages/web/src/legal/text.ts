@@ -4,7 +4,6 @@ import { ACCEPTABLE_USE_EN } from "./acceptableUse";
 import { PRIVACY_EN } from "./privacy";
 import { TERMS_EN } from "./terms";
 
-// The only module importing the prose, kept out of legal.ts so the policies stay out of the entry chunk; webcheck asserts legal.ts imports none.
 const TEXT: Partial<Record<LegalLang, Record<LegalDoc, LegalDocument>>> = {
   en: {
     terms: TERMS_EN,
@@ -13,7 +12,6 @@ const TEXT: Partial<Record<LegalLang, Record<LegalDoc, LegalDocument>>> = {
   },
 };
 
-/** Falls back to English rather than refusing: a consent link to a blank page is worse. */
 export function legalDocument(doc: LegalDoc, lang: LegalLang = "en"): LegalDocument {
   const inLang = TEXT[lang]?.[doc];
   if (inLang !== undefined) return inLang;

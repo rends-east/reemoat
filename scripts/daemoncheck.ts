@@ -1,45 +1,71 @@
 #!/usr/bin/env node
 import { finish } from "./daemoncheck.env.js";
+import { partsOf } from "./parts.js";
 
-// Runs the daemoncheck modules in order, one await at a time: they share one app, registry and sandbox, and later sections depend on earlier ones.
-// Siblings, not a subdirectory: several assertions read `../src/…` relative to `import.meta.url`.
+const PARTS = [
+  "containment-and-session-routes",
+  "agent-login-and-launch",
+  "store-and-worktrees",
+  "browsing-and-signing-out",
+  "import-and-mounts",
+  "stream-and-events",
+  "git-pty-and-fs",
+  "agent-output-and-uploads",
+  "kimi-turns",
+  "restart-and-resume",
+  "permissions-and-turns",
+  "after-the-turn-and-config",
+  "mid-turn-messages",
+  "peer-messages",
+  "grok-extensions",
+  "cursor-extensions",
+  "posed-questions",
+  "sent-files",
+  "plugin-manifest-and-store",
+  "plugin-surfaces",
+  "plugin-install-and-rollback",
+  "plugin-scopes-and-hooks",
+  "plugin-routes",
+  "systems-and-harnesses",
+  "contributions-and-launch",
+  "agent-routes-and-capabilities",
+  "agent-install",
+  "local-only",
+  "command-runs",
+  "team-link",
+  "team-tools",
+  "team-github",
+  "team-endings",
+  "team-steady",
+  "team-launches",
+  "team-plans",
+  "other-agents",
+  "self-update",
+  "route-scopes",
+];
 
-await import("./daemoncheck.containment-and-session-routes.js");
-await import("./daemoncheck.agent-login-and-launch.js");
-await import("./daemoncheck.store-and-worktrees.js");
-await import("./daemoncheck.browsing-and-signing-out.js");
-await import("./daemoncheck.import-and-mounts.js");
-await import("./daemoncheck.stream-and-events.js");
-await import("./daemoncheck.git-pty-and-fs.js");
-await import("./daemoncheck.agent-output-and-uploads.js");
-await import("./daemoncheck.kimi-turns.js");
-await import("./daemoncheck.restart-and-resume.js");
-await import("./daemoncheck.permissions-and-turns.js");
-await import("./daemoncheck.after-the-turn-and-config.js");
-await import("./daemoncheck.mid-turn-messages.js");
-await import("./daemoncheck.peer-messages.js");
-await import("./daemoncheck.grok-extensions.js");
-await import("./daemoncheck.cursor-extensions.js");
-await import("./daemoncheck.posed-questions.js");
-await import("./daemoncheck.sent-files.js");
-await import("./daemoncheck.tasks.js");
-await import("./daemoncheck.board.js");
-await import("./daemoncheck.board-fleet.js");
-await import("./daemoncheck.board-agent.js");
-await import("./daemoncheck.board-files.js");
-await import("./daemoncheck.plugin-manifest-and-store.js");
-await import("./daemoncheck.plugin-surfaces.js");
-await import("./daemoncheck.plugin-install-and-rollback.js");
-await import("./daemoncheck.plugin-scopes-and-hooks.js");
-await import("./daemoncheck.plugin-routes.js");
-await import("./daemoncheck.systems-and-harnesses.js");
-await import("./daemoncheck.contributions-and-launch.js");
-await import("./daemoncheck.agent-routes-and-capabilities.js");
-await import("./daemoncheck.agent-install.js");
-await import("./daemoncheck.e2ee.js");
-await import("./daemoncheck.devices.js");
-await import("./daemoncheck.approvals.js");
-await import("./daemoncheck.announce.js");
-await import("./daemoncheck.command-runs.js");
+const SLOW = {
+  "other-agents": 39,
+  "self-update": 38,
+  "team-github": 35,
+  "restart-and-resume": 30,
+  "team-endings": 16,
+  "team-launches": 15,
+  "peer-messages": 13,
+  "team-tools": 12,
+  "permissions-and-turns": 12,
+  "agent-login-and-launch": 11,
+  "import-and-mounts": 11,
+  "store-and-worktrees": 10,
+  "team-link": 9,
+  "team-steady": 8,
+  "sent-files": 7,
+  "plugin-install-and-rollback": 7,
+  "mid-turn-messages": 7,
+  "browsing-and-signing-out": 6,
+  "after-the-turn-and-config": 6,
+};
+
+for (const part of partsOf(PARTS, process.argv.slice(2), SLOW)) await import(`./daemoncheck.${part}.js`);
 
 finish();

@@ -1,16 +1,22 @@
-// Before the first paint, so a dark page never flashes light. A classic script because a module runs too late,
-// and a file because the CSP refuses an inline one. theme.ts owns every later change; webcheck holds the two to one key.
 (function () {
   var chosen = null;
   try {
     chosen = window.localStorage.getItem("reemoat.theme");
-  } catch (e) {
-    // Storage refused: light, as before any choice.
-  }
+  } catch (e) {}
   var theme = chosen === "dark" ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", theme);
   var scheme = document.querySelector('meta[name="color-scheme"]');
   if (scheme) scheme.setAttribute("content", theme);
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#11100e" : "#f9f8f6");
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#121518" : "#eaebed");
+})();
+(function () {
+  try {
+    var look = JSON.parse(window.localStorage.getItem("reemoat.team.look")) || {};
+    if ((look.scale === undefined && look.text === "14") || (look.scale === 2 && look.text === "13")) delete look.text;
+    var keys = { text: "12", read: "same", lines: "default", width: "standard", density: "default", mono: "system", contrast: "system" };
+    for (var key in keys) {
+      if (typeof look[key] === "string" && /^[a-z0-9]+$/.test(look[key]) && look[key] !== keys[key]) document.documentElement.setAttribute("data-" + key, look[key]);
+    }
+  } catch (e) {}
 })();

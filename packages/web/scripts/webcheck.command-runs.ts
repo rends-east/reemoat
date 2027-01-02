@@ -11,9 +11,7 @@ import {
 } from "@reemoat/protocol";
 import type { RunView, StoredEvent } from "../src/wire.js";
 import { check, report } from "./webcheck.env.js";
-import { srcFile, srcFiles, stripComments } from "./webcheck.source.js";
-
-// A command run from a code block (Q3.757, Q1.664): what may run, what its card draws, and the doors the run is reached by.
+import { srcFile, srcFiles, stripComments, indexCss } from "./webcheck.source.js";
 
 const {
   REFUSAL_SENTENCES,
@@ -30,7 +28,7 @@ const {
 const { TERMINAL_TOKENS, terminalTheme, withoutCursorRules } = await import("../src/ui/terminalLook.js");
 const { TRANSCRIPT_SILENT, buildTail } = await import("../src/ui/tail.js");
 const { isTypingInto } = await import("../src/keys.js");
-const { TERMINAL_DEFAULT, TERMINAL_WIDE, terminalPane } = await import("../src/ui/terminalWidth.js");
+const { terminalPane } = await import("../src/ui/terminalWidth.js");
 
 process.stdout.write("\nwhat a run's card draws of its output\n");
 {
@@ -107,6 +105,11 @@ process.stdout.write("\nwhich block offers ▷, and why one is refused\n");
     reasons.map(([text]) => commandRefusal(text)),
     reasons.map(([, reason]) => reason),
   );
+  check(
+    "what stands far to the right of the rest of its line is not run",
+    [commandRefusal(`ls${" ".repeat(65)}; echo more`), commandRefusal(`ls${"\t".repeat(65)}x`), commandRefusal(`ls${" ".repeat(64)}x`), commandRefusal(`${" ".repeat(200)}ls`), commandRefusal(`ls${" ".repeat(200)}\npwd`)],
+    ["gap", "gap", null, null, null],
+  );
   check("a newline and a tab are a command's own", commandRefusal("cd x &&\n\tmake"), null);
   check("exactly the limit is not too long", commandRefusal("x".repeat(MAX_RUN_COMMAND_BYTES)), null);
   check(
@@ -120,7 +123,7 @@ process.stdout.write("\nwhich block offers ▷, and why one is refused\n");
   check(
     "every refusal has a sentence, and no two say the same",
     new Set(Object.values(REFUSAL_SENTENCES)).size,
-    (["empty", "too_long", "control", "bidi", "invisible"] satisfies CommandRefusal[]).length,
+    (["empty", "too_long", "control", "bidi", "invisible", "gap"] satisfies CommandRefusal[]).length,
   );
 }
 
@@ -205,7 +208,7 @@ process.stdout.write("\nthe attach socket\n");
 
 process.stdout.write("\nthe side terminal\n");
 {
-  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  const css = indexCss();
   const tokens = [...new Set(Object.values(TERMINAL_TOKENS))];
   check(
     "every colour the terminal takes is a palette token with a dark twin",
@@ -224,12 +227,6 @@ process.stdout.write("\nthe side terminal\n");
     isTypingInto({ tagName: "TEXTAREA", className: "xterm-helper-textarea" }),
     true,
   );
-  const declared = /--term-w:\s*(\d+)px/g;
-  check(
-    "its two declared widths are terminalWidth.ts's, narrow then wide",
-    [...css.matchAll(declared)].map((match) => Number(match[1])),
-    [TERMINAL_DEFAULT, TERMINAL_WIDE],
-  );
   check("on a property of its own", terminalPane.prop, "--term-w");
 
   const panel = stripComments(srcFile("ui/TerminalPanel.tsx"));
@@ -245,16 +242,6 @@ process.stdout.write("\nthe side terminal\n");
     true,
   );
   check("it is a menu layer, never a sheet that would make the conversation inert", /useDismissible\("menu", onClose, shown\)/.test(panel), true);
-  const view = stripComments(srcFile("ui/SessionView.tsx"));
-  check(
-    "one right panel at a time: opening either closes the other",
-    [
-      /const openTasks = useCallback\(\(\) => \{[\s\S]{0,80}setTerminal\(null\);\s*setTasksOpen\(true\);/.test(view),
-      /setTasksOpen\(false\);\s*setTerminal\(runId\);/.test(view),
-      /tasksOpen \|\| docked \? TASK_PANEL_GUTTER : terminal !== null \? TERMINAL_PANEL_GUTTER : ""/.test(view),
-    ],
-    [true, true, true],
-  );
   check(
     "only the card's terminal button opens it",
     srcFiles().filter((rel) => /\.openTerminal\(/.test(stripComments(srcFile(rel)))).sort(),
@@ -273,27 +260,6 @@ process.stdout.write("\nwhere ▷ is drawn\n");
   );
   check("the decision is the pure one", /runnable\(\{\s*language,\s*role: "agent",/.test(markdown), true);
   check("and ▷ is named for a screen reader", /aria-label="Run command"/.test(markdown), true);
-  const events = stripComments(srcFile("ui/EventList.tsx"));
-  check(
-    "only an agent's text row says which message a block is in",
-    (events.match(/<MessageContext\.Provider/g) ?? []).length === 1 &&
-      /if \(role === "user"\) return <UserBubble text=\{text\} \/>;\s*return \(\s*<MessageContext\.Provider value=\{message\}>/.test(events),
-    true,
-  );
-  check(
-    "and the memo compares whether it is finished, or a block would keep the answer it had while streaming",
-    /a\.finished === b\.finished/.test(events),
-    true,
-  );
-  check(
-    "a run's output the daemon sent is one line, never the person's bubble, and it waits as a message does (Q2.289)",
-    [
-      /if \(event\.run !== undefined\) return <RunSentRow runId=\{event\.run\} waiting=\{waiting\} \/>;/.test(events),
-      events.indexOf("event.run !== undefined") < events.indexOf("<UserBubble\n"),
-      /useContext\(RunContext\)\?\.record\(runId\)/.test(events),
-    ],
-    [true, true, true],
-  );
   const output = stripComments(srcFile("ui/RunOutput.tsx"));
   check("the card's terminal button is named as the owner drew it", /label="Open in terminal"/.test(output), true);
   check(
@@ -302,9 +268,4 @@ process.stdout.write("\nwhere ▷ is drawn\n");
     [],
   );
   check("a failure is said with the transcript's X, never in a colour", /text-danger/.test(output), false);
-  const machine = stripComments(srcFile("ui/settings/MachineSection.tsx"));
-  const row = /<SwitchRow\s+title="Run commands from chat"[\s\S]*?\/>/.exec(machine)?.[0] ?? "";
-  report("the machine's switch is found", row.length > 0, `${String(row.length)} chars`);
-  check("with no line under it (the owner's rule)", /subline=/.test(row), false);
-  check("drawn off and still under the environment's lock", [/on=\{settings\.runCommands && !locked\}/.test(row), /disabled=\{locked \|\|/.test(row)], [true, true]);
 }

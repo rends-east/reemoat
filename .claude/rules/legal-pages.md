@@ -5,6 +5,7 @@ paths:
   - packages/web/src/ui/legal/*
   - packages/web/src/ui/gate/Gate.tsx
   - packages/web/src/ui/gate/GateCard.tsx
+  - packages/web/src/ui/gate/GateApp.tsx
   - packages/web/scripts/webcheck.legal-and-consent.ts
 ---
 
@@ -14,21 +15,13 @@ paths:
 
 ## A route, not a sixth gate screen
 
-A top-level `Route` arm, `{ name: "legal"; doc: LegalDoc }`, every URL rule in `legal.ts`,
-the screen in `ui/legal/LegalScreen.tsx`, drawn in `App.tsx` above `signed_out` **and**
-`loading`, beside the gate's branch. Not a `GateScreen`: `gate.ts` and `depthOf`'s gate arm
-define those as screens before a credential, `GateCard` is a form measure where a document
-wants `COLUMN`, and `ToHandoff` replaces always, on a token a document lacks. Q3.598.
+The URL rules are in `legal.ts`, the screen in `ui/legal/LegalScreen.tsx`, drawn by the gate
+(`ui/gate/GateApp.tsx`). Not a `GateScreen`: `gate.ts` defines those as screens before a
+credential, `GateCard` is a form measure where a document wants `COLUMN`, and its footer
+leaves the gate with a full load, which a document does not want. Q3.598.
 
-- **Four switches are compile-enforced** (`depthOf`, `sheetKind`, `sheetTitle`,
-  `screenOf`); **three sites take a new arm in silence** (`isSheet`, an `||` chain;
-  `isOverlayPath`, a list of literals; `sheetUpLabel`, an early return). Only the case table
-  in `webcheck.plugin-reach-and-mirror.ts` covers those three; a new route arm goes in it.
-- **`upFrom` must answer a path, never `null`**: `LegalScreen` draws its way out only when
-  `up !== null`, so `GateApp` hands it a literal `/app`.
-- **`parseLegalDoc` and `parseGateScreen` stay disjoint, and `parse` asks the gate first**,
-  or a document named `register` would silently lose to the password screen. Asserted both
-  ways.
+- **`parseLegalDoc` and `parseGateScreen` stay disjoint**, or a document named `register` would
+  silently lose to the password screen.
 
 ## A document is data
 
@@ -39,7 +32,7 @@ wants `COLUMN`, and `ToHandoff` replaces always, on a token a document lacks. Q3
 those.
 
 **Never `Markdown`**: it puts `react-markdown`, `remark-gfm` and the `highlight.js` core back
-on `App.tsx`'s path and demotes `h1` to `<h3>`. The prose is `lazy()`-loaded for the same
+on the first screen's path and demotes `h1` to `<h3>`. The prose is `lazy()`-loaded for the same
 reason.
 
 `OPERATOR` lives in `legal/operator.ts`, not `legal.ts`, which imports the prose: there the
@@ -52,7 +45,7 @@ published document false.
 
 ## The party is compiled in, with a marker
 
-`cp-accounts.md` forbids compiled-in defaults for environment-only values (AGPL; forks run
+`cp-accounts.md` forbids compiled-in defaults for environment-only values (forks run
 their own control planes). The party is compiled in anyway, deliberately, in `OPERATOR`, with
 a warning block at the head of `legal.ts` in `SOURCE_URL`'s shape. **The prose is the
 software's; the party is one deployment's.** Q1.638. `operatorIncomplete` makes an unfilled
@@ -63,8 +56,8 @@ field a counted `skip`, not a silent pass.
 Inside `Register`'s `<form>`, **before** the submit button, never in `GateCard`'s `footer`
 (the way back's slot). **A control that gates another comes before it.** Q3.599.
 
-`GateCard.tsx`'s tombstone says the AGPL §13 `SourceNotice` must not be restored; this box
-is not that. §13 is discharged in artefacts (Q3.440); consent is a term of an act at the
+`GateCard.tsx`'s tombstone says the `SourceNotice` must not be restored; this box
+is not that (Q3.440); consent is a term of an act at the
 moment of the act. Read that docblock before putting anything else legal on a gate screen.
 
 The label is generated from `LEGAL_DOCS` and named by `legalTitle`, so a fourth document
@@ -80,13 +73,12 @@ the default: no `/terms` page, no consent box, no requirement on the register ro
 `instance.ts` takes only literal `true` as a claim (`catalogue` and `appDownload` take any
 absolute URL), since this one puts a named party's contract in front of somebody.
 
-`App.tsx` has **three** states for a document route: claimed, not claimed, not yet known.
+The gate has **three** states for a document route: claimed, not claimed, not yet known.
 Unanswered, it waits; never drawn optimistically on a fork's screen.
 
-The links are anchors with `target="_blank"`, the app's one same-origin `_blank`: four
-fields (two passwords) and the tick are component state a navigation loses. A click on
-interactive content inside a `<label>` does not activate it, so the links do not tick the
-box.
+The links are anchors with `target="_blank"`: four fields (two passwords) and the tick are
+component state a navigation loses. A click on interactive content inside a `<label>` does not
+activate it, so the links do not tick the box.
 
 ## English only
 

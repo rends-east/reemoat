@@ -25,6 +25,104 @@ it — so a citation here would be the one kind nothing checks.
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-02
+
+Reemoat is now a team server. One server holds workspaces, tasks, chats and documents, and the machines that run agents
+dial it. What that means if you run Reemoat today:
+
+### Breaking
+
+- **The desktop and phone apps do not work with it**, and neither does a client of an older version. The page the server
+  serves is the client.
+- **The relay is gone, and end-to-end encryption with it.** The server sees what passes through it and keeps what makes
+  up a workspace. Whoever runs the server can read it all. Device approvals, per-machine device lists and pinned machine
+  keys went with the relay.
+- **Nothing is migrated.** `deploy/team.sh up` starts an empty server with its own accounts. A server set up the old way
+  keeps running only from its own checkout: leave it on the tag `v0.16.0`, the last version of the old system.
+- **Every machine has to be updated and linked** to the new server, with the command the page gives or
+  `REEMOAT_TEAM_URL`. A daemon from before cannot connect.
+- **`deploy/install.sh control-plane` and the relay's compose files are removed.** The server is deployed with
+  `deploy/team.sh`.
+- **A machine's own task board is gone**: its page, its routes, the agents' `task_*` and `board_*` tools and the import of its
+  tasks. What was written stays in the machine's database, unread.
+- **`pnpm reemoat` talks to the team server**, with `REEMOAT_SERVER` and `REEMOAT_API_KEY`.
+- **The `/app` page and `REEMOAT_CP_APP_DOWNLOAD_URL` are removed**, and `GET /v1/instance` no longer answers `app`. A
+  control plane that still has the setting says so at startup.
+- A release publishes the image and the installer only.
+
+### Added
+
+- In a team, a saved view shows its conditions under its name and opens in the side panel to its tasks; its menu edits, duplicates and shares it. Filters count the tasks behind each value, say is or is not, and know the kind of assignee and squads. The right button opens a row's menu on every list, and a task's menu pins, snoozes and copies a link with the title.
+- Workspaces with members and roles, agents placed on machines, a queue of runs, tasks, chats, documents, autopilots,
+  squads, skills, tool servers and connected apps, messengers, git hosts and programs outside over `/mcp`. See
+  `docs/TEAM.md`.
+- Sign-in with Google, a second factor and passkeys (off unless `REEMOAT_CP_PASSKEYS=on`), and a name and picture of your own.
+- In a team, an app's wrong client secret, or a sign-in service that is busy, no longer ends the accounts connected to it: they go on once it is put right, without signing in again.
+- In a team, a machine whose connection broke while it was being greeted no longer stays shown as online with its runs never given up; nor does it push out a connection that works.
+- In a team, a remote tool server or app that ends its session, or a restart of the team server, no longer takes its tools from a run that is under way: the session is opened again and the call is made.
+- In a team, a machine with nothing to do no longer keeps a processor core and the server's database busy.
+- In a team, agents made through the API, by a script or by a squad's import are private now, as on the page; the import asks who may start them.
+- In a team, work cut off by a restart, a lost machine or a provider is picked up again, a plan limit can be waited out, and whoever loses a run or an autopilot is told why.
+- An account's key, address, name, password, sign-ins and deletion ask for the second step where one is on, and for Google where there is no password. Confirming a new account from another browser asks for the password chosen at sign-up.
+- In a team, what an agent is told is written by who may start it: an autopilot, a wake-up and a squad change hands with their words, an agent's instructions are its machine's owner's, and a project's new lead agent begins a chat of its own.
+- In a team, removing somebody ends the join link and the invitations they sent, and an agent's folder and invitations are shown to fewer people.
+- In a team, comments and chats are written as they look, a link keeps the words you gave it, `@` offers tasks, documents and projects there too, agents name a document by a link to it, and Enter sends a comment (Shift+Enter is a new line).
+- In a team, an agent asks up to ten questions at once, with described and recommended options and an answer in one's own words; you answer in part, with a note, or dismiss them, and whom a question waits for hears of it in the inbox.
+- In a team, an inbox row is snoozed to a typed or offered time, shows a card under a resting pointer, has its acts on the right button and on the task it opened, and every act can be undone; Display sets how the inbox is drawn.
+- In a team, the inbox is filtered by everything a task can be asked about, and you choose in Settings › Notifications which of your own acts put a task away in its archive.
+- In a team, a document is written as it looks: `/` for blocks, `@` and `#` for people, agents and tasks, tables, diagrams, pictures and formulas in place. It is still kept as Markdown, and what nobody changed is saved as it was.
+- In a team, documents open on a table of them, a folder has a page of its own, History is a page where a version is read before it is restored, and one menu serves the table, the tree and the document.
+- In a team, a squad is made with its members in one step, can have a picture, and can be exported as a package and imported again, also into another workspace. Machines need an update to import.
+- In a team, an autopilot is made together with its trigger and several are paused, resumed or deleted at once; finished subtasks can carry an instruction, for the workspace or one task, and a person who holds the parent is told.
+- In a team, the first message makes the chat, a chat is deleted only from the archive, and an answer keeps its steps; searching chat texts and pinning a message are gone.
+- A new agent can be drafted by talking it over with a helper on your own machine; you read the draft and create it. Machines need an update for it.
+- A task has a folder of its own on the machine, and its agent takes repositories into it on branches of its own; an agent needs no folder, and a project can have a folder on each machine.
+- A project is made with a branch for each repository; a step of its process is changed for that project alone, on the default too; a status has a shape of its own, and agents are told what each status means.
+- Projects, from the thought to the end: an agent on a task is told its project; a project is made with its repositories, process, folder, people and icon in one go; a change of access takes people in and out in one write; and a person who leads a project stays in it when it becomes private.
+- Agents can work on GitHub as the server's GitHub app: they clone, push and open pull requests as its bot, with a key that lives an hour and opens only the repositories the run is told of that the workspace's own list names too. A workspace chooses between that and each machine's own git under Settings › Code; the app is the default where it is allowed to write code and pull requests. An app made before this only reads until an admin of the server allows writing and each account approves it.
+- GitHub is set up once for the server, under Settings › Server settings: an admin of the server presses Set up, chooses a personal account or an organisation, and GitHub makes the app, which anybody may install. The server's variables are no longer needed for it and still win where they are all set. Then each workspace connects accounts of its own under Settings › Code; until the server is set up, nothing about GitHub is shown there.
+- Every code host follows the repositories a workspace lists through the account that sees them; a webhook only makes the news quicker, and none is needed for GitLab, Gitea or Forgejo, whose pull requests and checks the server now reads itself. A listed repository says whether it is followed, a token lists the repositories it sees, the pull request switches act on every host, a pull request on a connected server is linked by its address, and an admin of the server allows an address inside the network on the page, without a restart.
+- Tasks take properties of the workspace's own: a choice, a number, a date, text, a checkbox, a person or a link. They stand on the task, in a new one and on cards, are set for many tasks at once, and views filter, group and sort by them. Agents and the command line read and set them by name.
+- A workspace says whether agents start in Backlog. An archived status is brought back; the order of statuses, properties, quick actions and a process's steps is dragged.
+- The profile holds the name and address one's commits carry: an agent's run signs as whoever started it. The time zone goes with the account and every time on the page is shown in it.
+- "Add to current run" passes a comment on a task into the agent's running turn. A machine whose agent takes no words into a turn stops it, and the comment is next.
+- Keys work under any keyboard layout; new ones copy a task's link and number, move it to a project, and go back and forward.
+- Notifications tell apart what is about you, tasks you follow, projects you follow, failed runs and what the browser shows. Whoever follows a project hears of its new tasks.
+- The log of connected programs says why a call failed. The list of invitations keeps those that ran out. A label says how many tasks carry it before it is deleted.
+- Refused now: a repository listed twice under two spellings, an address with a password in it, Blocked as the status a merge moves a task to, a second bot of one messenger for an agent unless it replaces the first, a quick action of another agent in a chat.
+- The task page is shorter: the result stands above the talk, repeated events fold into one line, a run says what it cost, and an agent writes its result before it hands the task to review.
+- Every list and menu opens over the page, so no row covers it. Scrollbars move nothing when they appear, are paler and leave by themselves.
+- Settings are sections beside a menu with a search, in place of one long page: one's own, the workspace's, tasks, integrations and, for the server's admin, the server. Processes, tool servers, invitations and the account moved there; old addresses lead on.
+- The question mark opens a menu: the documentation, what is new, the repository, a report of a problem, the server's version. The list of keys opens by `?`.
+- The workspace's context for agents reaches them: it was kept and shown, but no run was given it.
+- Preferences, kept on the device: the time zone, what Send does while a chat's agent runs, images and folding in comments, a task opened beside the board, the fields of a new task.
+- "About you" in the profile: a text of one's own that agents one starts are given.
+- The gauge in the side rail shows what is left of each program's plan, Claude Code and Codex, by machine: the session, the week, and when each resets. The workspace's own limits stay in Settings.
+- The task page's header holds the view, its filter, the display settings and New task; saving, pinning, renaming a view and selecting tasks moved into Display.
+- API keys take a name (now required), an end, a scope (everything, or the tools to read or to write) and one workspace. `cpctl key` takes `--name`.
+- A letter tells an account when its second step changes or a recovery code is used; `cpctl two-factor-off`, or `deploy/team.sh two-factor-off` on the server's host (a sole admin too), lets back in somebody who lost every method.
+- Reemoat is licensed under Apache-2.0 from 0.20.0 on. Earlier versions, and the folder `legacy/`, stay under AGPL-3.0-only.
+- The terms, privacy and acceptable use pages describe the team server: what it stores, who sees it and how long it is kept. A draft for the operator to approve.
+- The `deploy-team` workflow updates a team server by hand. `deploy.yml` refuses a ref with no control plane before it reaches the host.
+- Releases are not marked latest and the image is `team-identity`, so installs of the older system go on following their own.
+- The installer stops, changing nothing, on a computer whose daemon is joined to another server.
+- A machine updates its own daemon to the team server's release once nothing runs on it, and goes back if the new one does not answer. Its page shows the state and a switch; `REEMOAT_SELF_UPDATE=off` turns it off.
+- A machine can be opened to colleagues, in one workspace, by its owner alone: everybody or chosen people make and run agents of their own there. Those agents work as the machine's owner on that computer, and the page says so before it opens. The machine's owner never sees their secrets, can stop their runs, and closes the machine again at any time. Only somebody who may use the machine can start them, whatever the agent's own access says.
+- Descriptions of tasks and projects are written as they look, with lists, tables, pictures, formulas and `/` for blocks. Attached text, code, Markdown, tables and PDF open over the page instead of downloading.
+- Status, priority, assignee, project, labels, dates and properties are changed in the table's own cells, by the keyboard too, and on the signs of a row or a card. Tasks are chosen in the table and the list, and subtasks on a task's page, and changed together. A change can be undone.
+- The table has a search and is saved as CSV; Display hides subtasks. A task's menu renames it, adds a subtask and ties it to others.
+- How many runs a machine takes at once is set on its page, 1 to 50; it was always 4. An urgent task goes first, and whatever has waited over an hour before it.
+- A run whose program names no cost shows an estimate from the vendors' published prices, always with "about".
+- A run is stopped by the agent's owner, whoever started it, or an owner or admin, not by every member who sees it. A retry replaces a waiting run only for them, and a changed or deleted comment no longer stops a begun run somebody else had a part in.
+- An update that breaks off halfway is put back, going back works over a newer database, and an update waits for commands running in a session.
+- The sign-in page offers a new account only where the server takes sign-ups.
+- A key made with an API key that ends may not end later than it.
+- Projects can be grouped in nested folders, which open and close in the list and give no access.
+- The daemon says in its log when parking idle agents, or giving up on a turn that hangs, fails: once until it works again. It said nothing.
+- A run whose agent's program died says so. It sometimes said only that the agent had failed.
+- In a team, an agent's run always works with full access: claude and codex no longer refuse or wall off commands nobody is there to approve. Machines need an update.
+- Your own git settings no longer change what a session's changes show: `diff.external`, `diff.relative` and `diff.noprefix` are outranked. A changed file whose name has brackets in it, like `app/[id]/page.tsx`, shows only its own changes.
+
 ## [0.16.0] - 2026-12-29
 
 ### Added

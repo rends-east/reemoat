@@ -9,7 +9,6 @@ export function DiffView({
   startLine = 1,
 }: {
   change: FileChangeEvent;
-  /** First line of the fragment in its file, matched to this change by path; 1 when no location names it. */
   startLine?: number;
 }): ReactNode {
   const diff = useMemo(
@@ -18,9 +17,8 @@ export function DiffView({
   );
 
   return (
-    <div className="overflow-hidden rounded-md border border-edge bg-raised">
+    <div className="overflow-hidden rounded-md bg-raised">
       <div className="flex items-center gap-2 border-b border-edge px-2 py-1">
-        {/* Last two segments only: the worktree prefix alone is wider than this header. */}
         <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted">
           {shortPath(change.path)}
         </span>
@@ -29,7 +27,6 @@ export function DiffView({
       </div>
 
       {diff.unavailable !== null ? (
-        // Both sides were clipped at the same offset, so a diff would show the untouched tail as rewritten.
         <p className="px-2 py-1.5 text-2xs text-faint">
           this change was too large to keep in the log, so there is no diff to show
         </p>
@@ -39,8 +36,7 @@ export function DiffView({
         </p>
       ) : (
         <>
-          {/* No soft wrap: wrapped code reads as a different file, so long lines scroll inside the box. */}
-          <pre className="max-h-56 overflow-auto overscroll-x-contain bg-surface font-mono text-2xs leading-snug">
+          <pre className="max-h-56 overflow-auto overscroll-x-contain bg-(--well,var(--color-plate)) font-mono text-2xs leading-snug">
             <div className="w-max min-w-full">
               {diff.hunks.map((hunk, index) => (
                 <div key={index}>
@@ -86,7 +82,6 @@ function Row({ line, created }: { line: DiffLine; created: boolean }): ReactNode
 
 function Gutter({ value }: { value: number | null }): ReactNode {
   return (
-    // Fixed width so the body does not shift when line numbers gain a digit.
     <span className="min-w-10 shrink-0 px-1 text-right tabular-nums text-faint select-none">
       {value ?? ""}
     </span>
@@ -100,7 +95,7 @@ function marked(text: string, marks: readonly Mark[] | null, kind: DiffLine["kin
   let at = 0;
   for (const [start, end] of marks) {
     if (end <= start) continue;
-    if (start > at) parts.push(<Drawn key={`s${at}`} text={text.slice(at, start)} />);
+    if (start > at) parts.push(<Drawn key={`s ${at}`} text={text.slice(at, start)} />);
     parts.push(
       <span key={start} className={tint}>
         <Drawn text={text.slice(start, end)} />
@@ -113,7 +108,6 @@ function marked(text: string, marks: readonly Mark[] | null, kind: DiffLine["kin
   return parts;
 }
 
-/** A change the log could not keep shows as +? −?, never folded into the counts as zero. */
 export function ChangeCounts({ events }: { events: readonly FileChangeEvent[] }): ReactNode {
   const { added, removed, unknown } = totalCounts(events);
   if (added === 0 && removed === 0 && unknown === 0) return null;

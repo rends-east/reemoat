@@ -29,7 +29,6 @@ import { tmp } from "./tmp.js";
 import { check } from "./daemoncheck.env.js";
 import { now, tokenFor, verifier, credentials, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
-// Shaped from cursor-agent 2026.09.28-64d2043's own ACP server (Q6.117); no sessionId, as cursor sends none.
 const QUESTION = {
   toolCallId: "toolu_ask_1",
   questions: [
@@ -234,13 +233,10 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
     update: (sessionId: string, update: Record<string, unknown>) => void;
     initialize: unknown[];
     opened: { method: string; params: any }[];
-    /** What the next session/load replays before it answers. */
     replay: Record<string, unknown>[];
   }
   const rigs: Rig[] = [];
-  /** Handed to the next process spawned: a load replays what the conversation held. */
   const nextReplay: Record<string, unknown>[] = [];
-  /** Run by the next session/load before it answers, while nothing is registered on that process yet. */
   let beforeLoadAnswers: ((rig: Rig) => Promise<void>) | null = null;
 
   const spawnCursor = (): AgentProcess => {
@@ -248,7 +244,6 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
     const toClient = new PassThrough();
     const send = (message: unknown): void => void toClient.write(`${JSON.stringify(message)}\n`);
     const waiting = new Map<number, (answer: { result?: any; error?: any }) => void>();
-    // cursor's own request ids start at 0; the SDK must answer that one like any other.
     let nextId = -1;
     const rig: Rig = {
       ask: (method, params) =>
@@ -286,7 +281,6 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
         switch (message["method"]) {
           case acp.methods.agent.initialize:
             rig.initialize.push(message["params"]);
-            // cursor's answer: load but no resume, and cursor_login is the only advertised method.
             send({
               jsonrpc: "2.0",
               id,
@@ -305,7 +299,6 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
             if (message["method"] === acp.methods.agent.session.load) for (const update of rig.replay) rig.update(sessionId, update);
             const answer = (): void => {
               send({ jsonrpc: "2.0", id, result: message["method"] === acp.methods.agent.session.new ? { sessionId, ...opened } : opened });
-              // A different list after a load, so a check on it cannot pass on what the previous process left.
               const name = message["method"] === acp.methods.agent.session.load ? "after-load" : "copy-request-id";
               setTimeout(() => rig.update(sessionId, { sessionUpdate: "available_commands_update", availableCommands: [{ name, description: "Copy the last request ID" }] }), 0);
             };
@@ -355,12 +348,12 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
   const dir = tmp("cursorcheck-");
   const { app } = createApp({ registry, verifier, instanceId: "i_cursor", startedAt: now, credentials, roots: [dir] });
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 30));
-  const post = async (path: string, body?: unknown): Promise<{ status: number; body: any }> => {
+  const post = async (path: string, body: unknown): Promise<{ status: number; body: any }> => {
     const response = await app.fetch(
       new Request(`http://d${path}`, {
         method: "POST",
         headers: { authorization: `Bearer ${tokenFor("u_alice")}`, "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        body: JSON.stringify(body),
       }),
     );
     const text = await response.text();
@@ -423,7 +416,6 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
     [["/tmp/cat.png"]],
   );
 
-  // A subagent: announced on the parent, then every frame of its own on its own session id.
   rig.update("cursor_s", { sessionUpdate: "tool_call", toolCallId: "task-1", title: "Task: look around", kind: "other", status: "pending" });
   rig.update("cursor_s", { sessionUpdate: "subagent_spawned", subagentSessionId: "agent-1", name: "explore", task: "look around", capabilities: {}, _meta: { cursor: { toolCallId: "task-1", agentId: "agent-1" } } });
   rig.update("agent-1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "the subagent thinking aloud" } });
@@ -458,8 +450,6 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
   await post(`/sessions/${managed.id}/permissions/${childAsk?.permissionId}`, { optionId: "allow-once" });
   check("with the answer going back to it", (await fromChild).result, { outcome: { outcome: "selected", optionId: "allow-once" } });
 
-  // Resume: cursor has load and no resume, and the load replays the whole conversation before it answers.
-  // A conversation somebody has spoken in, or the registry opens a fresh one instead of reattaching.
   check("a message first, so there is a conversation to come back to", (await post(`/sessions/${managed.id}/prompt`, { text: "hello" })).status, 202);
   await settle();
   const lengthBefore = log().length;
@@ -493,7 +483,6 @@ process.stdout.write("\ncursor's own requests, through the real client\n");
   check("and the session is live again", managed.snapshot().status, "idle");
   await managed.stop();
 
-  // Questions off: cursor then asks through permissions of its own accord, which is its fallback for this refusal.
   registry.setElicitation(false);
   const quiet = await registry.create({ agent: "cursor", cwd: dir });
   check("with questions off, cursor's question is -32601", (await rigs.at(-1)!.ask("cursor/ask_question", QUESTION)).error?.code, -32601);

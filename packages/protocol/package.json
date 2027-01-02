@@ -1,8 +1,8 @@
 {
   "name": "@reemoat/protocol",
-  "version": "0.16.0",
-  "description": "The authenticated encryption between a Reemoat app and a remote daemon: the Noise handshake, the framing inside it, and the capability both ends read.",
-  "license": "AGPL-3.0-only",
+  "version": "0.20.0",
+  "description": "What the reemoat page, daemon and team server say to each other: team messages, views, run text and command rules.",
+  "license": "Apache-2.0",
   "author": "rends-east",
   "repository": {
     "type": "git",
@@ -17,10 +17,5 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "types": "./src/index.ts",
-  "dependencies": {
-    "@noble/ciphers": "2.4.0",
-    "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0"
-  }
+  "types": "./src/index.ts"
 }

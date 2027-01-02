@@ -1,16 +1,10 @@
-# How far the adapter pins are behind the registry, weekly; a workflow of its own because `pincheck` is offline.
-# It moves no pin: every outcome is in `deploy/ci-freshness.sh`, and `renovate.json` proposes the bumps.
-
 name: freshness
 
 on:
   schedule:
-    # Monday 06:17 UTC. An odd minute, since GitHub's own advice is that
-    # top-of-the-hour schedules queue behind everybody else's.
     - cron: '17 6 * * 1'
   workflow_dispatch:
 
-# A checkout, and nothing written back. The registry is asked anonymously.
 permissions:
   contents: read
 
@@ -20,10 +14,11 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # For `npm view`, which is all the script needs. The same major as `check.yml`.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 

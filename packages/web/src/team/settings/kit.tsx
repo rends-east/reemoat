@@ -1,0 +1,190 @@
+import { Check, Lock } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button, Card, Confirm, Icon, Inline, Reserve, List, ListRow, Notice, Page, RowsHang, Section, Switch, Text } from "@reemoat/ui";
+import { ApiError, errorText } from "../../http";
+import { useApp } from "../context";
+import type { MenuIcon } from "../../ui/kit/menuModel";
+import { useShell } from "../shell/PageHeader";
+
+export function SettingsBody({ title, note, scope, actions, children }: { title: string; note?: ReactNode; scope?: string; actions?: ReactNode; children: ReactNode }): ReactNode {
+  const { phone } = useShell();
+  return (
+    <Page blocks title={title} titleHidden={phone} {...(note !== undefined && { note })} {...(scope !== undefined && { scope })} {...(actions !== undefined && actions !== false && { acts: <div data-head-acts="">{actions}</div> })}>
+      <RowsHang>{children}</RowsHang>
+    </Page>
+  );
+}
+
+export function SettingsGroup({ title, note, action, part = false, children }: { title?: string; note?: ReactNode; action?: ReactNode; part?: boolean; children: ReactNode }): ReactNode {
+  return (
+    <Section part={part} {...(title !== undefined && { title })} {...(note !== undefined && { note })} {...(action !== undefined && { action })}>
+      {children}
+    </Section>
+  );
+}
+
+export function SettingsCard({ children }: { children: ReactNode }): ReactNode {
+  return <List>{children}</List>;
+}
+
+export function SettingRow({ label, note, htmlFor, stacked = false, children }: { label: ReactNode; note?: ReactNode; htmlFor?: string; stacked?: boolean; children?: ReactNode }): ReactNode {
+  return (
+    <ListRow title={label} stacked={stacked} {...(note !== undefined && { note })} {...(htmlFor !== undefined && { htmlFor })}>
+      {children}
+    </ListRow>
+  );
+}
+
+export function SettingSwitch({ label, note, on, disabled = false, locked, onChange }: { label: string; note?: ReactNode; on: boolean; disabled?: boolean; locked?: string; onChange: (on: boolean) => void }): ReactNode {
+  return (
+    <ListRow title={label} {...(note !== undefined && { note })} {...(locked !== undefined && { locked })}>
+      <Switch label={label} on={on} disabled={disabled} onChange={onChange} />
+    </ListRow>
+  );
+}
+
+export function ViewOnly(): ReactNode {
+  const { state } = useApp();
+  const names = state.members.filter((one) => one.role === "owner" || one.role === "admin").slice(0, 3).map((one) => one.name);
+  return <Notice>View only · Only owners and admins can change these settings.{names.length > 0 && ` Ask ${names.join(", ")}.`}</Notice>;
+}
+
+export function LockMark(): ReactNode {
+  return (
+    <span title="Only owners and admins can change this" className="shrink-0">
+      <Text tone="faint"><Icon as={Lock} size={14} /></Text>
+    </span>
+  );
+}
+
+export function Panel({ title, note, action, children }: { title?: string; note?: ReactNode; action?: ReactNode; children: ReactNode }): ReactNode {
+  return (
+    <SettingsGroup {...(title !== undefined && { title })} note={note} action={action}>
+      <Card>{children}</Card>
+    </SettingsGroup>
+  );
+}
+
+export const Read = ({ children }: { children: string }): ReactNode => <Text tone="muted" wrap><span className="whitespace-pre-wrap">{children === "" ? "—" : children}</span></Text>;
+
+export type SaveState = "idle" | "saving" | "saved" | "failed";
+
+const AUTOSAVE_MS = 650;
+
+export type Report = (state: SaveState, retry?: () => void) => void;
+
+export function useSaveMark(): [{ state: SaveState; retry?: () => void }, Report] {
+  const [mark, setMark] = useState<{ state: SaveState; retry?: () => void }>({ state: "idle" });
+  return [mark, (state, retry) => setMark({ state, ...(retry !== undefined && { retry }) })];
+}
+
+const SAVING = <Text role="small" tone="muted">Saving…</Text>;
+const SAVED = (
+  <Inline gap="2xs">
+    <Icon as={Check} size={14} />
+    <Text role="small" tone="muted">Saved</Text>
+  </Inline>
+);
+
+export function SaveMark({ state, retry }: { state: SaveState; retry?: () => void }): ReactNode {
+  return (
+    <Reserve widest={[SAVING, SAVED]} flat={state !== "failed"}>
+      <span role="status">
+        <Inline gap="xs">
+          {state === "saving" && SAVING}
+          {state === "saved" && SAVED}
+          {state === "failed" && <Text role="small" tone="danger">Couldn't save</Text>}
+          {state === "failed" && retry !== undefined && <Button size="sm" kind="quiet" onClick={retry}>Retry</Button>}
+        </Inline>
+      </span>
+    </Reserve>
+  );
+}
+
+export function ConfirmAct({ title, words, act, danger = true, onAct, onClose }: { title: string; words: ReactNode; act: string; danger?: boolean; icon?: MenuIcon; onAct: () => void; onClose: () => void }): ReactNode {
+  return (
+    <Confirm title={title} confirm={act} danger={danger} onClose={onClose} onConfirm={() => (onClose(), onAct())}>
+      <Text as="p" wrap>{words}</Text>
+    </Confirm>
+  );
+}
+
+export function useAct(report: Report): [string | null, (work: () => Promise<string | null>) => Promise<boolean>] {
+  const [fault, setFault] = useState<string | null>(null);
+  return [
+    fault,
+    async (work) => {
+      report("saving");
+      const refused = await work();
+      setFault(refused);
+      report(refused === null ? "saved" : "idle");
+      return refused === null;
+    },
+  ];
+}
+
+export interface Field {
+  value: string;
+  error: string | null;
+  change(next: string): void;
+  leave(): void;
+}
+
+export function useField(held: string, save: (value: string) => Promise<string | null>, report: Report, onLeave: (value: string) => boolean = () => false): Field {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const waiting = useRef<string | null>(null);
+  const timer = useRef(0);
+  const gone = useRef(false);
+  const queue = useRef(Promise.resolve());
+  const latest = useRef(save);
+  latest.current = save;
+  const send = (): void => {
+    window.clearTimeout(timer.current);
+    const next = waiting.current;
+    if (next === null) return;
+    waiting.current = null;
+    report("saving");
+    queue.current = queue.current.then(async () => {
+      const refused = await latest.current(next);
+      setError(refused);
+      report(refused === null ? "saved" : "idle");
+      if (refused === null || gone.current) setDraft((now) => (now === next ? null : now));
+    });
+  };
+  const sent = useRef(send);
+  sent.current = send;
+  useEffect(() => () => sent.current(), []);
+  return {
+    value: draft ?? held,
+    error,
+    change: (next) => {
+      gone.current = false;
+      setDraft(next);
+      setError(null);
+      window.clearTimeout(timer.current);
+      waiting.current = next === held ? null : next;
+      if (waiting.current !== null && !onLeave(next)) timer.current = window.setTimeout(() => sent.current(), AUTOSAVE_MS);
+    },
+    leave: () => {
+      gone.current = true;
+      if (waiting.current !== null) return send();
+      if (error === null) return;
+      setDraft(null);
+      setError(null);
+    },
+  };
+}
+
+export function useServer(): (work: () => Promise<unknown>) => Promise<string | null> {
+  const { store } = useApp();
+  return async (work) => {
+    try {
+      await work();
+      return null;
+    } catch (cause) {
+      if (ApiError.isApiError(cause) && cause.status === 401) store.signedOut();
+      return errorText(cause);
+    }
+  };
+}

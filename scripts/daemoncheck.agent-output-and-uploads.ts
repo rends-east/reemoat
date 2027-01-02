@@ -24,7 +24,7 @@ import {
   Uploads,
   type UploadRow,
 } from "../src/uploads.js";
-import { probeContained, probeRequestable, safeRelPath } from "../src/changes.js";
+import { probeRequestable, safeRelPath } from "../src/changes.js";
 import { byteRange } from "../src/server.js";
 import { atOrUnder, resolveStateRoot } from "../src/paths.js";
 import { resolveWorktreeRoot } from "../src/worktree.js";
@@ -84,7 +84,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
 
   const openParams: any[] = [];
 
-  // Notifications go out from inside the prompt handler so they land while the queue is draining.
   let buffer = "";
   toAgent.on("data", (chunk: Buffer) => {
     buffer += chunk.toString("utf8");
@@ -99,10 +98,8 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
           send({ jsonrpc: "2.0", id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] } });
           break;
         case acp.methods.agent.session.new:
-          // `_meta` is a request parameter, so this is the only place it can be observed.
           openParams.push(message["params"]);
           send({ jsonrpc: "2.0", id, result: { sessionId: "s_fake" } });
-          // Pushed after the response and outside any turn, as real adapters do; the delay stands in for the pipe, since an update before registration is dropped.
           setTimeout(() => {
             notify({
               sessionUpdate: "available_commands_update",
@@ -144,18 +141,15 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
             rawInput: { command: "ls -la" },
             content: [
               { type: "content", content: { type: "text", text: "total 4\ndrwxr-xr-x  x" } },
-              // Dropped on purpose: a terminal is a live handle, not a value.
               { type: "terminal", terminalId: "term_1" },
             ],
           });
-          // codex's shape: no content block, stdout on `rawOutput`.
           notify({
             sessionUpdate: "tool_call_update",
             toolCallId: "t2",
             status: "completed",
             rawOutput: { formatted_output: "hello from the shell\n", exit_code: 0 },
           });
-          // claude's shape, blocks and `rawOutput` together: the blocks win and nothing is doubled.
           notify({
             sessionUpdate: "tool_call_update",
             toolCallId: "t3",
@@ -169,7 +163,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
             status: "completed",
             rawOutput: { stdout: "not the key we read" },
           });
-          // The model streaming a tool's arguments, each block extending the last; the first `in_progress` and the final block must survive.
           notify({ sessionUpdate: "tool_call", toolCallId: "w1", title: "Write", kind: "edit", status: "pending" });
           for (const block of ["{", '{"path"', '{"path": "a.py"', '{"path": "a.py", "content": "x"}']) {
             notify({
@@ -185,7 +178,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
             status: "completed",
             content: [{ type: "content", content: { type: "text", text: "Wrote 1 byte to a.py" } }],
           });
-          // A diff beside an extending block: holding it would lose the `file_change`, so the guard is the raw block count.
           notify({
             sessionUpdate: "tool_call_update",
             toolCallId: "w1",
@@ -220,7 +212,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
     }
   });
 
-  // Subclassed rather than hand-rolled, so a new required member is a type error here.
   class PipeRuntime extends LocalRuntime {
     override describe(agent: AgentId): AgentLaunchConfig {
       return stubAgentConfig(agent);
@@ -246,7 +237,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
   const announced: { used: number; size: number }[] = [];
   const off = session.onUsageChanged((usage) => announced.push({ used: usage.used, size: usage.size }));
   const commandPushes: number[] = [];
-  // Awaited rather than slept on: a fixed delay would be a race.
   const commandsLanded = new Promise<void>((resolve) => {
     const offFirst = session.onCommandsChanged(() => {
       offFirst();
@@ -278,7 +268,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
   check("and is announced out of band, since it never enters the log", announced, [{ used: 40_000, size: 200_000 }]);
   check("and is NOT in the log", events.some((e) => e.type === "other" && e.sessionUpdate === "usage_update"), false);
 
-  // By id, not type: this section sends several updates of the same type.
   const update = events.find((e) => e.type === "tool_call_update" && e.toolCallId === "t1");
   check("a tool update carries what the tool said", update?.content, ["total 4\ndrwxr-xr-x  x"]);
   check("and the arguments it was given", update?.rawInput, { command: "ls -la" });
@@ -291,7 +280,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
   check("blocks win where an agent sends both, so nothing is doubled", bothWays?.content, ["the blocks"]);
   check("and a raw output of another shape invents nothing", unknownShape?.content, null);
 
-  // The whole sequence, not a count: a count stays green if the wrong two survive.
   const w1 = events.filter((e) => e.type === "tool_call_update" && e.toolCallId === "w1");
   check("a streamed run reaches the log as its first block, its last, and the result", w1.map((e) => e.content), [
     ["{"],
@@ -305,14 +293,11 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
   const w2 = events.filter((e) => e.type === "tool_call_update" && e.toolCallId === "w2");
   check("a run the turn ends still delivers its last block", w2.map((e) => e.content), [["a"], ["abc"]]);
 
-  // The prefix base is null, not an empty string: every string extends the empty one.
   const w3 = events.filter((e) => e.type === "tool_call_update" && e.toolCallId === "w3");
   check("a lone output block is never mistaken for a draft", w3.map((e) => e.content), [null, ["the only output"]]);
 
-  // Key absence, not undefined: an explicit undefined is a different message on the wire.
   check("a session that asked for nothing carries no _meta", "_meta" in (openParams[0] ?? {}), false);
 
-  // The `tool_call` arm carries both lineage fields, the update arm only the edge: claude drops `subagent` on a spawn's completing update.
   const calls = events.filter((e) => e.type === "tool_call");
   check(
     "a spawn arrives declared, with no parent of its own",
@@ -334,7 +319,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
   const { SessionRegistry } = await import("../src/registry.js");
   const { MemoryEventStore } = await import("../src/events.js");
 
-  // A second fake agent, because the first one's pipes are spent.
   const toAgent2 = new PassThrough();
   const toClient2 = new PassThrough();
   const send2 = (m: unknown) => toClient2.write(`${JSON.stringify(m)}\n`);
@@ -351,7 +335,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
         send2({ jsonrpc: "2.0", id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: {}, authMethods: [] } });
       } else if (message["method"] === acp.methods.agent.session.new) {
         send2({ jsonrpc: "2.0", id, result: { sessionId: "s_named" } });
-        // Sent after the answer, as real adapters do; this exercises the announcement path, not the read-once in `onStarted`, which one process cannot race.
         setTimeout(() => {
           send2({
             jsonrpc: "2.0",
@@ -382,7 +365,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
   });
 
   class NamingRuntime extends LocalRuntime {
-    // Both overridden so nothing probes or resolves a real `kimi` on this host.
     override async availability(): Promise<any> {
       return [{ id: "kimi", displayName: "fake", available: true, loggedIn: true, hint: null, lastStartRefusal: null }];
     }
@@ -406,10 +388,8 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
     }
   }
 
-  /** Let the in-flight turn drain, since `prompt` refuses while one is running. */
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
-  // `undefined` for the policy so the registry's own, unexported default applies.
   const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new NamingRuntime());
   const workdir = tmp("namecheck-");
   const managed = await registry.create({ agent: "kimi", cwd: workdir });
@@ -424,7 +404,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
     size: 200_000,
     cost: null,
   });
-  // Copied, not referenced: `Object.freeze` is shallow, and a frame built now must describe now.
   check(
     "as a copy, not a reference",
     managed.snapshot().contextUsage !== managed.snapshot().contextUsage,
@@ -452,7 +431,6 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
   check("and the revision moved exactly once to announce them", firstRevision, 1);
   check("which is what the snapshot carries", managed.snapshot().commandsRevision, firstRevision);
 
-  // claude republishes identical lists repeatedly while discovering skills, so an identical republish must not bump the revision.
   const republish = (commands: unknown[]) => {
     send2({
       jsonrpc: "2.0",
@@ -480,28 +458,21 @@ process.stdout.write("\nwhat the agent says, and what survives\n");
   const beforeStop = managed.commandsRevision;
   await registry.stop(managed.id).catch(() => {});
 
-  // A stop a message can revive keeps the commands and the revision: the conversation comes back to the same list.
   check("stopping an agent that can come back keeps its commands", managed.agentCommands.commands.length, 3);
   check("and does not move the revision, because nothing changed", managed.commandsRevision, beforeStop);
   check("which a client sees as a list still worth fetching", managed.snapshot().commandsRevision > 0, true);
-
-  // The other side of the gate, a stop nothing can revive, is driven in daemoncheck.restart-and-resume.
 }
-
-// A filename is a label: containment comes from the random directory, which is why this sanitizes where `safeRelPath` refuses.
 
 process.stdout.write("\nwhat a filename becomes\n");
 {
   const named = (input: string): string =>
     sanitizeUploadName(input).ok ? (sanitizeUploadName(input) as { name: string }).name : `!${(sanitizeUploadName(input) as { reason: string }).reason}`;
 
-  // Traversal is a rename, not a refusal: the directory it lands in is already unguessable.
   check("a traversal is reduced to its basename", named("../../etc/passwd"), "passwd");
   check("so is a windows path", named("C:\\Users\\me\\b.png"), "b.png");
   check("and an ordinary one", named("a/b/c.txt"), "c.txt");
   check("a dotfile keeps its dot", named(".gitignore"), ".gitignore");
 
-  // The CR refusal matters: this string is echoed into a `Content-Disposition` header.
   check("a NUL is refused", named("x\u0000y"), "!nul_byte");
   check("a newline is refused", named("a\r\nb"), "!control_char");
   check("and so is a bare dot", named("."), "!reserved");
@@ -509,7 +480,6 @@ process.stdout.write("\nwhat a filename becomes\n");
   check("a name of nothing but controls has nothing left", named("\u0001\u0002"), "!control_char");
   check("and an empty one is empty", named(""), "!empty");
 
-  // Windows drops trailing dots and spaces silently, so such a name would stop matching what was stored.
   check("trailing dots and spaces go", named("name.  "), "name");
   check("a device name is prefixed rather than refused", named("CON.txt"), "_CON.txt");
   check("case-insensitively", named("com1"), "_com1");
@@ -517,24 +487,19 @@ process.stdout.write("\nwhat a filename becomes\n");
   const long = named(`${"x".repeat(400)}.png`);
   check("a long name is shortened to the cap", Buffer.byteLength(long, "utf8") <= 200, true);
   check("and keeps its extension", long.endsWith(".png"), true);
-  // No truncation marker in a name: safe only because the response echoes the original.
   check("with no truncation marker", long.includes("truncated"), false);
 
-  // Non-ASCII on purpose: only multi-byte code points tell a byte-wise truncation from a character-wise one.
   check("unicode survives byte for byte", named("αναφορά-📊.pdf"), "αναφορά-📊.pdf");
 
-  // `clipName` can collapse a leading-dot stem to a reserved name, so the reserved check must run on the result.
   check("a clip may not rebuild a reserved name", sanitizeUploadName("..".concat("a".repeat(300))).ok, false);
   check("nor the bare current directory", sanitizeUploadName(".".concat(".", "b".repeat(400))).ok, false);
   check("while an ordinary over-long name still clips", named("z".repeat(400).concat(".png")).endsWith(".png"), true);
 
-  // Accepted on purpose: escaping quotes is the download header's job.
   check("a quote is not this function's problem", named('a"b.txt'), 'a"b.txt');
 }
 
 process.stdout.write("\nwhat a download says its filename is\n");
 {
-  // `safeRelPath` rejects NUL but not CR or LF, and a workspace filename is one an agent chose.
   const injected = contentDispositionFor("a\r\nX-Evil: 1");
   check("no header value can contain a newline", /^[^\r\n]*$/.test(injected), true);
   check("a quote cannot end the quoted string", contentDispositionFor('a"b.txt').includes('filename="ab.txt"'), true);
@@ -566,14 +531,12 @@ process.stdout.write("\nwhere uploads live\n");
     "refused",
   );
 
-  // `removeWorkspace` and the upload sweep each guard their `rmSync` by containment, so the two roots must not nest either way.
   const uploadsRoot = resolveUploadRoot(undefined);
   const worktrees = join(homedir(), ".reemoat", "worktrees");
   check("the two roots do not nest", atOrUnder(uploadsRoot, worktrees), false);
   check("in either direction", atOrUnder(worktrees, uploadsRoot), false);
 }
 
-// Unset must keep meaning ~/.reemoat: every daemon not started by the desktop app reads it that way (Q7.148, Q7.149).
 process.stdout.write("\nthe root those defaults sit under\n");
 {
   check("unset is ~/.reemoat, as it always was", resolveStateRoot(undefined), join(homedir(), ".reemoat"));
@@ -588,7 +551,6 @@ process.stdout.write("\nthe root those defaults sit under\n");
     }
   };
   check("a relative path is refused", refusal("rel").startsWith("REEMOAT_HOME must be an absolute path"), true);
-  // The home directory itself is refused: rooted at ~, the undotted defaults would be folders the picker offers as a `cwd`.
   for (const [spelling, spec] of [
     ["~", "~"],
     ["~/", "~/"],
@@ -608,12 +570,8 @@ process.stdout.write("\nthe root those defaults sit under\n");
   check("under a custom root the two still do not nest", [atOrUnder(up, wt), atOrUnder(wt, up)], [false, false]);
 }
 
-// `Uploads.receive`'s counter is the only bound on a request body; every refusal must also release the body, or the sender parks the tunnel.
-// Only the `pulled: 0` cases pin `cancelBody`: mid-body, leaving the loop cancels the stream anyway.
-
 process.stdout.write("\ntaking a file in\n");
 {
-  // Nested one level inside its own temp directory, so the traversal case asserts about a path this run owns.
   const receiveHome = tmp("reemoat-receive-");
   const root = join(receiveHome, "root");
   mkdirSync(root, { recursive: true });
@@ -720,7 +678,6 @@ process.stdout.write("\ntaking a file in\n");
       createdAt: now,
       consumedAt: null,
     });
-    // More chunks than the budget needs, so the refusal happens mid-body; a drained body has nothing to release.
     const body = bodyOf(Array.from({ length: 8 }, () => chunk(64)));
     const result = await uploads.receive("s_full", {
       name: "over.txt",
@@ -736,7 +693,6 @@ process.stdout.write("\ntaking a file in\n");
   }
 
   {
-    // Drives the real `MAX_UPLOAD_BYTES`; one shared 8 MiB buffer, enqueued repeatedly, keeps the cap off the heap.
     const step = 8 * 1024 * 1024;
     const shared = chunk(step, 3);
     const chunks = Array.from({ length: Math.ceil(MAX_UPLOAD_BYTES / step) + 3 }, () => shared);
@@ -755,7 +711,6 @@ process.stdout.write("\ntaking a file in\n");
   }
 
   {
-    // Sent files make room for the next: the oldest one sent goes, and one still waiting to be sent never does.
     const place = (row: UploadRow): void => {
       index.insert(row);
       mkdirSync(join(root, row.sessionId, row.uploadId), { recursive: true });
@@ -789,7 +744,6 @@ process.stdout.write("\ntaking a file in\n");
   }
 
   {
-    // The relay used to send every file as bare bytes, and the agent is handed an image only under an image type.
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48]);
     const sniffed = await uploads.receive("s_sniff", {
       name: "image.png",
@@ -864,8 +818,6 @@ process.stdout.write("\nwhat a session keeps of its files\n");
   );
 }
 
-// Driven as the pure decision: reaching `UPLOAD_RATE_BYTES` end-to-end would write 300 MiB per run.
-
 process.stdout.write("\nhow fast one session may upload\n");
 {
   const now = 1_700_000_000_000;
@@ -881,7 +833,6 @@ process.stdout.write("\nhow fast one session may upload\n");
   check("spending precisely the budget is already too much", uploadRateVerdict(full, now).waitMs > 0, true);
   check("and the wait is when the oldest spend ages out", uploadRateVerdict(full, now).waitMs, UPLOAD_RATE_WINDOW_MS - 1_000);
 
-  // `at > floor` is strict, so an entry exactly a window old is already out.
   const stale = [{ at: now - UPLOAD_RATE_WINDOW_MS, bytes: UPLOAD_RATE_BYTES * 4 }];
   check("bytes older than the window are not spent at all", uploadRateVerdict(stale, now).waitMs, 0);
   check("and are dropped rather than carried", uploadRateVerdict(stale, now).kept, []);
@@ -893,7 +844,6 @@ process.stdout.write("\nhow fast one session may upload\n");
   check("a mixed window counts only what is inside it", uploadRateVerdict(straddling, now).waitMs, 0);
   check("keeping exactly those entries", uploadRateVerdict(straddling, now).kept.length, 1);
 
-  // Never zero while refusing: `Retry-After: 0` invites the retry it refuses.
   const onTheEdge = [{ at: now - UPLOAD_RATE_WINDOW_MS + 1, bytes: UPLOAD_RATE_BYTES }];
   check("a refusal never says to retry immediately", uploadRateVerdict(onTheEdge, now).waitMs >= 1, true);
 }
@@ -927,7 +877,6 @@ process.stdout.write("\nwhat an attachment becomes\n");
   const unknown = stage("blob.bin", null, Buffer.from("x"));
   const huge = stage("big.png", "image/png", Buffer.alloc(6 * 1024 * 1024, 1));
 
-  // ACP requires every agent to support `resource_link`, which is why the paperclip needs no capability gate.
   const linksOnly = await uploads.blocksFor([small, text, unknown], { image: false });
   check("with no image capability, a file a model reads is a link and one of no declared type its path", linksOnly.map((b) => b.type), [
     "resource_link",
@@ -936,7 +885,6 @@ process.stdout.write("\nwhat an attachment becomes\n");
   ]);
   check("carrying the stored name", (linksOnly[0] as { name: string }).name, "shot.png");
   check("its size", (linksOnly[0] as { size: number }).size, png.length);
-  // `file://`: the agent runs as this user on this machine; an HTTP URL would need a token it does not have.
   check("and a file URL", (linksOnly[0] as { uri: string }).uri.startsWith("file://"), true);
 
   const withImage = await uploads.blocksFor([small], { image: true });
@@ -954,7 +902,6 @@ process.stdout.write("\nwhat an attachment becomes\n");
     "text",
   ]);
 
-  // opencode hands a linked file of any other type to the model whole, and Z.AI's refusal of an .xlsx then failed every later turn.
   const sheet = stage("plan.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Buffer.from("PK\x03\x04"));
   const svg = stage("logo.svg", "image/svg+xml", Buffer.from("<svg/>"));
   const byPath = await uploads.blocksFor([sheet, svg], { image: true });
@@ -985,12 +932,10 @@ process.stdout.write("\nwhat an attachment becomes\n");
     ].map(linksAttachment),
     [true, true, true, true, true, true, false, false, false, false, false, false, false],
   );
-  // 6 MiB raw is ~8 MiB of base64 in one JSON-RPC write to the agent's stdin.
   check("nor an image over the inline cap", (await uploads.blocksFor([huge], { image: true })).map((b) => b.type), [
     "resource_link",
   ]);
 
-  // The same decision the recorded `inlined` flag is built from, so the event and the blocks cannot disagree.
   check("and `inlinesImage` agrees with all four", [
     inlinesImage(small.mime, small.bytes, { image: true }),
     inlinesImage(text.mime, text.bytes, { image: true }),
@@ -1001,16 +946,13 @@ process.stdout.write("\nwhat an attachment becomes\n");
 
   const returned = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02]);
   const kept = uploads.keepAgentImage("s_agent", "image/png", returned.toString("base64"));
-  // Checked, not asserted with a non-null `!`, so a dropped row fails one check instead of the whole driver.
   check("an agent image gets a row", kept !== null, true);
   if (kept) {
     check("carrying the bytes it was handed", kept.bytes, returned.length);
     check("named from its declared type", kept.name.endsWith(".png"), true);
-    // Two halves: an optional-chained `consumedAt` comparison is true when the index returns nothing.
     const indexed = index.get("s_agent", kept.uploadId);
     check("the index really holds it", indexed !== null, true);
     check("and is consumed immediately, so no TTL reaches it", indexed !== null && indexed.consumedAt !== null, true);
-    // The write is deferred: the caller is the emit path, which never awaits.
     await new Promise((resolve) => setTimeout(resolve, 50));
     check("the bytes land on disk shortly after", existsSync(join(uploadRoot, "s_agent", kept.uploadId, kept.name)), true);
     check("and round-trip", readFileSync(join(uploadRoot, "s_agent", kept.uploadId, kept.name)).equals(returned), true);
@@ -1018,7 +960,6 @@ process.stdout.write("\nwhat an attachment becomes\n");
   check("an unusable session id is refused", uploads.keepAgentImage("../escape", "image/png", returned.toString("base64")), null);
   check("and so is an empty payload", uploads.keepAgentImage("s_agent", "image/png", ""), null);
 
-  // An agent's images roll on a budget of their own and never touch a file somebody sent.
   for (let n = 0; n < MAX_AGENT_IMAGES_PER_SESSION; n += 1) {
     const id = `a_old${String(n).padStart(3, "0")}`;
     index.insert({ sessionId: "s_shots", uploadId: id, name: "old.png", origName: "old.png", mime: "image/png", bytes: 1, createdAt: now + n, consumedAt: now + n });
@@ -1061,10 +1002,8 @@ process.stdout.write("\nwhat an attachment costs an event\n");
 
   const long = { type: "prompt" as const, text: "y".repeat(200 * 1024), attachments: refs, from: null };
   const cut = truncateEvent(long, 128 * 1024) as typeof long;
-  // Untouched: a clipped attachment is a reference to a file that cannot be found.
   check("every attachment survives truncation byte for byte", cut.attachments, refs);
   check("the text is what gets clipped", cut.text.length < long.text.length, true);
-  // Clipping the text to the full budget leaves the attachments pushing the event back over the cap.
   check("and the result really is under the cap", estimateBytes(cut) <= 128 * 1024, true);
 }
 
@@ -1073,21 +1012,16 @@ process.stdout.write("\nserving one file out of a session\n");
   const raw = async (path: string): Promise<Response> =>
     app.fetch(new Request(`http://d${path}`, { headers: { authorization: `Bearer ${tokenFor("u_alice")}` } }));
 
-  // The positive control: a 404 alone stays green for a route that 404s for everybody.
   check("an unknown id is 404 here too", (await raw("/sessions/s_nope/files?path=notes.txt")).status, 404);
 
   const ok = await raw("/sessions/s_one/files?path=notes.txt");
   check("a real file is served", ok.status, 200);
   check("and its bytes are its bytes", await ok.text(), "hi\n");
-  // These headers are the route's security: it serves any workspace file, and rendered HTML or SVG would run on the daemon's origin.
   check("never a type a browser will render", ok.headers.get("content-type"), "application/octet-stream");
   check("always a save", ok.headers.get("content-disposition")?.startsWith("attachment;"), true);
-  // Not redundant beside `attachment`: it stops a proxy or CDN re-typing the body into something renderable.
   check("nothing may re-sniff it", ok.headers.get("x-content-type-options"), "nosniff");
   check("and nothing may cache it", ok.headers.get("cache-control"), "no-store");
 
-  // Never gzipped: the client's size guard reads `content-length`, which compression would falsify.
-  // Excluded by content type through `compressible`; 40 KiB so the file clears the compression threshold.
   const big = await app.fetch(
     new Request("http://d/sessions/s_one/files?path=big.txt", {
       headers: { authorization: `Bearer ${tokenFor("u_alice")}`, "accept-encoding": "gzip" },
@@ -1097,7 +1031,6 @@ process.stdout.write("\nserving one file out of a session\n");
   check("and its length is the file's own", big.headers.get("content-length"), String(40 * 1024));
   check("which is the number the client's own cap reads", (await big.arrayBuffer()).byteLength, 40 * 1024);
 
-  // A relayed download asks for one piece at a time, each inside one stream window (Q6.120); /uploads/:id is the same serveFile.
   const ranged = async (range: string): Promise<Response> =>
     app.fetch(
       new Request("http://d/sessions/s_one/files?path=notes.txt", {
@@ -1141,24 +1074,19 @@ process.stdout.write("\nserving one file out of a session\n");
     return `${answer.status} ${body.error?.detail?.reason ?? body.error?.code ?? ""}`.trim();
   };
 
-  // Each `reason` is one of `safeRelPath`'s own rejections, which proves the route uses it.
   check("a path is required", (await raw("/sessions/s_one/files")).status, 400);
   check("climbing out is refused", await refusal("/sessions/s_one/files?path=../../etc/passwd"), "400 dot_segment");
   check("an absolute path is refused", await refusal("/sessions/s_one/files?path=/etc/passwd"), "400 absolute");
-  // Serving `.git/config` would leak remote URLs and the credential helper.
   check("and so is the git directory", await refusal("/sessions/s_one/files?path=.git/config"), "400 git_dir");
 
   const root = join(users, "u_alice", "proj");
   mkdirSync(join(root, "sub"), { recursive: true });
   symlinkSync("/etc/passwd", join(root, "escape.txt"));
-  // Refused by shape, never by where it points.
   check("a symlink is not a regular file", await refusal("/sessions/s_one/files?path=escape.txt"), "404 not_a_regular_file");
   check("nor is a directory", await refusal("/sessions/s_one/files?path=sub"), "404 not_a_regular_file");
   check("nor is something that is not there", await refusal("/sessions/s_one/files?path=absent.txt"), "404 not_a_regular_file");
 
-  // The string rules stay synchronous and the filesystem question is `probeContained`, bounded, so a stalled mount under a cwd cannot hang the daemon.
   symlinkSync(uAbcd, join(root, "out"));
-  // The security property: a `requestedPath` that did not await `probeContained` would serve a file outside the workspace.
   check("a symlinked parent still cannot leave the tree", await refusal("/sessions/s_one/files?path=out/notes.txt"), "400 escapes_tree");
   check("while the string rules alone accept it, having stopped asking the disk", safeRelPath(root, "out/notes.txt").ok, true);
   check(
@@ -1167,17 +1095,14 @@ process.stdout.write("\nserving one file out of a session\n");
     [false, false, false, false, false, false],
   );
 
-  // Could-not-tell is a real third answer; the parent is resolved, not the leaf, and a path that is not there is contained.
   forgetStalled();
   const under = (rel: string): string => join(root, rel);
-  check("a path inside the tree is contained", await probeContained(root, under("notes.txt")), true);
-  check("one whose parent resolves out of it is not", await probeContained(root, under("out/notes.txt")), false);
-  check("one that is simply not there is, because that is not a traversal", await probeContained(root, under("nowhere/x.txt")), true);
-  // Forced with a passed deadline; the route's 503 path_unresponsive arm is not reachable offline.
-  check("and a deadline that has passed is neither", await probeContained(root, under("notes.txt"), { probeTimeoutMs: 0 }), null);
+  check("a path inside the tree is contained", await probeRequestable(root, under("notes.txt")), "ok");
+  check("one whose parent resolves out of it is not", (await probeRequestable(root, under("out/notes.txt"))) === "ok", false);
+  check("one that is simply not there is, because that is not a traversal", await probeRequestable(root, under("nowhere/x.txt")), "ok");
+  check("and a deadline that has passed is neither", await probeRequestable(root, under("notes.txt"), { probeTimeoutMs: 0 }), null);
   forgetStalled();
 
-  // A `.git` reached through a symlink is refused on the resolved path; the syntactic check alone let it through.
   mkdirSync(join(root, ".git"), { recursive: true });
   writeFileSync(join(root, ".git", "config"), "[remote]\n  url = git@github.com:someone/private.git\n");
   symlinkSync(join(root, ".git"), join(root, "g"));
@@ -1202,7 +1127,6 @@ process.stdout.write("\nserving one file out of a session\n");
   }
   forgetStalled();
 
-  // Text is required only when nothing came with it; both refusals are asserted because relaxing one relaxes the other.
   const prompted = async (body: unknown): Promise<string> => {
     const answer = await app.fetch(
       new Request("http://d/sessions/s_one/prompt", {
@@ -1216,10 +1140,8 @@ process.stdout.write("\nserving one file out of a session\n");
   };
   check("an empty prompt with no files is refused", await prompted({ text: "   " }), "400 bad_request");
   check("and a missing text is still a type error", await prompted({ attachments: [] }), "400 bad_request");
-  // A 503 proves the text check no longer fires; a 400 would not tell the two apart.
   check("but an empty prompt carrying a file gets past it", await prompted({ text: "", attachments: ["u_x"] }), "503 uploads_unavailable");
 
-  // This driver builds the app with no upload store, so those routes answer 503.
   check("with no upload store, staged files are unavailable", await refusal("/sessions/s_one/uploads/u_x"), "503 uploads_unavailable");
   const staged = await app.fetch(
     new Request("http://d/sessions/s_one/uploads?name=a.txt", {

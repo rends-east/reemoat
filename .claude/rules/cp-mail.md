@@ -8,7 +8,7 @@ paths:
 ## Sending mail
 
 **A mail outage must never become a sign-in outage.** One process holds the API, the
-`serveStatic` and every relay tunnel, and `net.connect(host)` resolves names on the
+`serveStatic` and every request, and `net.connect(host)` resolves names on the
 **libuv threadpool** that `scrypt` and `serveStatic` share, so a host that accepts and
 never answers would queue password hashing behind it. Hence: one message at a time
 fleet-wide, hard per-step budgets, and a breaker after five consecutive failures. Q1.603.
@@ -18,7 +18,7 @@ enqueue and return, which also keeps a taken address indistinguishable from a fr
 Q1.601.
 
 **The client is hand-rolled for its seam**: `sendMessage` takes an `SmtpDialer`, so
-`relaycheck` proves that **STARTTLS is never silently downgraded** (no `AUTH` and no
+`identitycheck` proves that **STARTTLS is never silently downgraded** (no `AUTH` and no
 `MAIL FROM` written on refusal), that **the second `EHLO` wins**, and that **a `QUIT`
 failing after `250` is not a send failure** (else the message goes twice). Q1.600.
 
@@ -60,3 +60,7 @@ button rather than submitting on mount (`cp-accounts.md`).
 | Mailed links | verify 24h · **reset 1h** · invite 48h, re-sendable by `POST /v1/admin/users/:id/invite` (Q1.609). Single-use by conditional `UPDATE`; ended early by `burnEmailTokens` on a password change, an address change, `disable`, and twice in `POST /v1/reset` (a disabled account; a token naming an address no longer the account's). `delete` uses `deleteEmailState`, which **removes** the rows |
 | Mail | **One send at a time, fleet-wide.** 10s per step — connect/greeting/EHLO/STARTTLS/**handshake**/AUTH/envelope/DATA, `handshake` its own step (Q1.605) — then 30s body, 60s final dot, 5s QUIT, **90s per message**. Reply line 1000 octets, reply 64 KiB. Retry 60s→1h, full jitter, 8 attempts; breaker at 5 consecutive failures for 5 min. Outbox 500 pending then `503`; terminal rows kept 7 days. Default port **587**, never 25 (Q1.608) |
 | Mail per address | **3 an hour**, `mayMail` the only spender: `POST /v1/register` on all three arms (fresh sign-up, notice to a real owner, re-signup as resend) and `PUT /v1/me/email`; there is no `POST /v1/register/resend` (Q1.606). Keyed on the *recipient*, the one bound following the victim. **Reset mail has its own 3 an hour** (`RESET_MAIL_THROTTLE`, no escalation; Q1.607). One `register_notice` per address per 24h, queried from the outbox so a restart does not clear it |
+
+## Easy to undo by accident
+
+- `foldName` and `foldEmail` stay trim and lowercase, no NFKC, and non-ASCII that lowercases to a-z stays refused, or stored rows stop matching or accounts collide.

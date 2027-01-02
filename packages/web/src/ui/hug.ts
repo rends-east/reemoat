@@ -1,12 +1,8 @@
-// Trims a bubble to its longest line, which CSS cannot; the one sanctioned JS layout write, and it degrades to the `max-w-*` width (Q3.636, Q3.637).
-
-/** `chrome` is border box minus content box, measured; `null` means leave the box alone. */
 export function hugWidth(lineWidths: readonly number[], chrome: number): number | null {
   let widest = 0;
   for (const width of lineWidths) if (width > widest) widest = width;
   if (widest <= 0) return null;
   if (!Number.isFinite(chrome) || chrome < 0) return null;
-  // Rounded up: a floor re-wraps the text and the box shrinks on every pass.
   return Math.ceil(widest) + chrome;
 }
 
@@ -17,7 +13,6 @@ export interface LineRect {
   bottom: number;
 }
 
-/** One width per drawn line, however many text nodes share it: an `@name` link splits a line into three (Q3.682). */
 export function lineSpans(rects: readonly LineRect[]): number[] {
   const lines: LineRect[] = [];
   for (const rect of rects) {
@@ -33,17 +28,14 @@ export function lineSpans(rects: readonly LineRect[]): number[] {
   return lines.map((line) => line.right - line.left);
 }
 
-/** False when a child is laid out to the box, since hugging would clip it: the attachment chips and an image. */
 export function huggable(bubble: Element): boolean {
   return bubble.querySelector("ul, img") === null;
 }
 
-// One observer on each bubble's full-width row, so a column resize reaches every bubble.
 const registered = new Set<HTMLElement>();
 let observer: ResizeObserver | null = null;
 let scheduled = 0;
 
-/** Reset, read, then write in separate passes: interleaving thrashes layout, and measuring at the old width walks the box down. */
 function reflow(): void {
   scheduled = 0;
   const boxes: { bubble: HTMLElement; inner: HTMLElement }[] = [];
@@ -61,7 +53,6 @@ function reflow(): void {
   });
 }
 
-/** Per text node, never one range over the wrapper, whose own border box would come back as a line; then joined per line. */
 function lineWidths(inner: Element): number[] {
   const rects: LineRect[] = [];
   const walker = document.createTreeWalker(inner, NodeFilter.SHOW_TEXT);
@@ -78,7 +69,6 @@ function schedule(): void {
   scheduled = requestAnimationFrame(reflow);
 }
 
-/** Call from a layout effect so the first pass runs before paint. */
 export function hugBubble(bubble: HTMLElement): () => void {
   const row = bubble.parentElement;
   registered.add(bubble);

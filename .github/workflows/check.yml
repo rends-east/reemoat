@@ -1,73 +1,64 @@
-# Every offline driver on every push, one step each rather than `pnpm check`, so one failure hides none of the rest (Q4.135).
-# `harness` stays out: it needs an agent and a login CI cannot hold. Nothing here deploys.
-
 name: check
 
 on:
   push:
+    branches: [main, team, dev]
+    tags: ["**"]
   pull_request:
 
-# The least a checkout needs, stated so that a widened repository default is not followed silently.
 permissions:
   contents: read
 
 concurrency:
-  # A newer push supersedes an in-flight run on the same ref. The old one is
-  # answering a question nobody is asking any more.
   group: check-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # No `version:`: the action reads `packageManager`. v6 is the first major that knows pnpm 11.
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      # `engines` is >=24 because node:sqlite needs --experimental-sqlite on 22.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
 
       - run: pnpm install --frozen-lockfile
 
-      # Each step runs even if an earlier one failed, so one red check hides nothing.
       - name: typecheck
         run: pnpm typecheck
 
-      # Against the published vectors: an implementation that drifted still talks to itself, so nothing else would see it.
       - name: protocolcheck
         if: '!cancelled()'
         run: pnpm protocolcheck
-
-      # The board's parser and its engine, by table: what every daemon and the app run a task by.
-      - name: boardcheck
-        if: '!cancelled()'
-        run: pnpm boardcheck
 
       - name: authcheck
         if: '!cancelled()'
         run: pnpm authcheck
 
-      - name: daemoncheck
+      - name: foldercheck
         if: '!cancelled()'
-        run: pnpm daemoncheck
+        run: pnpm foldercheck
 
-      # A step of its own: a driver in `pnpm check` with no step here is green on a laptop only.
       - name: gatewaycheck
         if: '!cancelled()'
         run: pnpm gatewaycheck
 
-      - name: relaycheck
+      - name: identitycheck
         if: '!cancelled()'
-        run: pnpm relaycheck
+        run: pnpm identitycheck
 
-      # The only check of `deploy/`'s shell, and Linux is half of it: `sed`, `awk` and `ls -ld` differ from macOS.
+      - name: clicheck
+        if: '!cancelled()'
+        run: pnpm clicheck
+
       - name: deploycheck
         if: '!cancelled()'
         run: pnpm deploycheck
@@ -76,87 +67,128 @@ jobs:
         if: '!cancelled()'
         run: pnpm webcheck
 
-      # The native shell's configuration, read as text with no `cargo`; no other check in this job can see it.
-      - name: nativecheck
-        if: '!cancelled()'
-        run: pnpm nativecheck
-
-      # Each adapter pin is written three times, and only this compares them with what is installed.
       - name: pincheck
         if: '!cancelled()'
         run: pnpm pincheck
 
-      # What the documentation claims about itself: sizes, citations, counts, rule globs, and comments of two lines at most.
       - name: docscheck
         if: '!cancelled()'
         run: pnpm docscheck
 
-  # Its own job: it needs docker, a registry and a network. No `needs: check`: nothing else sees a root import that the
-  # Dockerfile's COPY lines miss, so gating it would only delay it.
+  daemoncheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: daemoncheck
+        run: pnpm daemoncheck "$SHARE"
+        env:
+          SHARE: ${{ matrix.share }}/${{ strategy.job-total }}
+
+  teamcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4]
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: team
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: teamcheck
+        run: pnpm teamcheck "$SHARE"
+        env:
+          SHARE: ${{ matrix.share }}/${{ strategy.job-total }}
+          REEMOAT_TEAM_TEST_DATABASE_URL: postgres://postgres:team@127.0.0.1:5432/postgres
+
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # Docker is preinstalled on ubuntu-latest; buildx gives the layer cache
-      # that keeps a warm run to about a minute.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
 
-      # The driver runs under tsx, so this job needs the workspace even though
-      # the image it builds deliberately does not.
       - run: pnpm install --frozen-lockfile
 
       - name: imagecheck
         run: pnpm imagecheck
 
-  # `daemoncheck` on the oldest git the daemon claims to run on, built from source so that git is the one difference (Q6.128).
-  # No `needs: check`, for `image`'s reason.
   gitfloor:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          package-manager-cache: false
 
       - run: pnpm install --frozen-lockfile
 
-      # zlib's headers are git's one build dependency past a compiler, and the
-      # runner image lists no such package.
       - run: dpkg -s zlib1g-dev >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zlib1g-dev; }
-
-      # Keyed on the two files that decide what is built: the floor itself and
-      # the flags it is built with.
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/reemoat-gitfloor
-          key: gitfloor-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/git.ts', 'scripts/gitfloor.ts') }}
 
       - name: gitfloor
         run: pnpm gitfloor
 
-  # Its own job because it fetches a scanner. `--no-git` scans the working tree: history is published fresh, and push
-  # protection covers the commits after it.
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # Pinned: a version without top-level `[[allowlists]]` carrying `regexes` would widen the allowlist silently.
       - name: gitleaks
         env:
           GITLEAKS_VERSION: 8.28.0
@@ -166,261 +198,3 @@ jobs:
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           /tmp/gitleaks version
           /tmp/gitleaks detect --no-git --config .gitleaks.toml --redact --verbose
-
-  # Compiled and bundled as a release does it: `deploycheck` reads the `target:` keys to decide what may join
-  # `RELEASE_APP_TARGETS`, so a leg must be the release's own build (Q4.135). Nothing here signs or uploads.
-  native:
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Both on the arm64 runner: `macos-x64` is a cross-compile, as in `ci-release.sh`'s `app_runner`.
-          - target: macos-arm64
-            runner: macos-latest
-            triple: aarch64-apple-darwin
-            # macOS is the one platform that carries a daemon inside it, so it is
-            # the one that needs the payload staged before `cargo` runs at all.
-            payload: "yes"
-            # One leg runs the whole-crate gates; they are host-independent and
-            # four copies would be four times the minutes for one answer.
-            gates: "yes"
-          - target: macos-x64
-            runner: macos-latest
-            triple: x86_64-apple-darwin
-            payload: "yes"
-            gates: "no"
-          - target: linux-x64
-            runner: ubuntu-latest
-            triple: x86_64-unknown-linux-gnu
-            payload: "no"
-            gates: "no"
-          - target: windows-x64
-            runner: windows-latest
-            triple: x86_64-pc-windows-msvc
-            payload: "no"
-            gates: "no"
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      # Not the runner's own Rust: it moves without notice, and `clippy -D warnings` changes meaning with it.
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-          targets: ${{ matrix.triple }}
-
-      # An action, because `release.yml` builds the same bundle and two package lists drift; `deploycheck` asserts both use it.
-      - uses: ./.github/actions/linux-app-deps
-        if: runner.os == 'Linux'
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/native/src-tauri
-          key: ${{ matrix.target }}
-
-      # Two installs: `packages/native` is outside the workspace (Q4.116), so the root one does not reach it.
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir packages/native install --frozen-lockfile
-
-      # `frontendDist` has to exist before Tauri reads the configuration, and the
-      # failure otherwise is a path error that reads like a config bug.
-      - run: pnpm web:build
-
-      # Outside `target/`, where rust-cache strips what it does not know: it saved the directory without its binary (Q5.117).
-      # Payload legs only: this step is bash, and `windows-latest` runs pwsh.
-      - id: node-runtime
-        if: matrix.payload == 'yes'
-        run: |
-          version=$(grep -oE 'const NODE_VERSION = "v[0-9.]+"' packages/native/scripts/build-daemon.mjs | grep -oE 'v[0-9.]+')
-          test -n "$version" || { echo "build-daemon.mjs pins no NODE_VERSION this can read"; exit 1; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        if: matrix.payload == 'yes'
-        with:
-          path: packages/native/src-tauri/.node-cache
-          # On the target, not `runner.arch`: both macOS legs run on arm64 and stage different Node builds.
-          key: node-runtime-${{ matrix.target }}-${{ steps.node-runtime.outputs.version }}
-
-      # `build.rs` copies the payload, so clippy, test and build all fail without it. Payload legs only: on another it would hide
-      # a leftover one. The triple is required: without it `macos-x64` stages the host's arm64 `node`.
-      - run: node packages/native/scripts/build-daemon.mjs ${{ matrix.triple }}
-        if: matrix.payload == 'yes'
-
-      - name: cargo fmt
-        if: matrix.gates == 'yes'
-        run: cargo fmt --manifest-path packages/native/src-tauri/Cargo.toml --check
-
-      - name: cargo clippy
-        if: matrix.gates == 'yes' && !cancelled()
-        run: cargo clippy --manifest-path packages/native/src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      # The origin table `host_cp` rests on, credential keys, the keyring scope, and where this window may navigate.
-      - name: cargo test
-        if: matrix.gates == 'yes' && !cancelled()
-        run: cargo test --manifest-path packages/native/src-tauri/Cargo.toml
-
-      # A real bundle, unsigned. No `--bundles`: the kinds are `bundle.targets` in each `tauri.<platform>.conf.json`, and a second
-      # list here would let a leg build what the release does not.
-      - name: tauri build
-        if: '!cancelled()'
-        shell: bash
-        run: pnpm --dir packages/native exec tauri build --target ${{ matrix.triple }}
-
-  # The Android arm of the Rust: `native`'s clippy compiles the host only. It proves no artifact, so it has no `target:` key;
-  # `android-apk` does. `packages/web/dist` must exist, because `generate_context!` embeds it at compile time.
-  native-android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-          targets: aarch64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/native/src-tauri
-          key: android
-
-      # The runner's own NDK, so no third place pins a version. `24` is `minSdk` in `gen/android/app/build.gradle.kts`: move both.
-      # `CC` and `AR` as well as a linker, because `ring` and `aws-lc-rs` build C.
-      - name: the Android toolchain
-        run: |
-          set -euo pipefail
-          ndk=${ANDROID_NDK_LATEST_HOME:?the runner image carries no Android NDK}
-          bin=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin
-          # Run, not looked for: `…24-clang` is a wrapper, and a half-restored NDK keeps it without the `clang` it calls.
-          "$bin/aarch64-linux-android24-clang" --version >/dev/null 2>&1 || {
-            echo "the Android toolchain under $bin does not run" >&2
-            "$bin/aarch64-linux-android24-clang" --version >&2 || true
-            ls "$bin" | head -40 >&2
-            exit 1
-          }
-          {
-            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang"
-            echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang"
-            echo "AR_aarch64_linux_android=$bin/llvm-ar"
-          } >> "$GITHUB_ENV"
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      # `generate_context!` reads this directory at compile time; see above.
-      - run: pnpm web:build
-
-      - name: cargo clippy (aarch64-linux-android)
-        run: >
-          cargo clippy
-          --manifest-path packages/native/src-tauri/Cargo.toml
-          --target aarch64-linux-android --lib -- -D warnings
-
-  # The APK, assembled: R8 runs nowhere else, and it once deleted the TLS verifier from a release build with every other check
-  # green (Q4.135). Unsigned: the keystore is `release.yml`'s alone, and R8 does not care.
-  android-apk:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    # What `deploycheck` reads before android may join `RELEASE_APP_TARGETS`; here because this job proves the artifact.
-    strategy:
-      matrix:
-        include:
-          - target: android
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/native/src-tauri
-          key: android-apk
-
-      # By version: the clang triple below embeds the API level, and the runner image moves.
-      # `local-cache: false`: a restored NDK kept the wrapper and lost the `clang` it calls.
-      - uses: nttld/setup-ndk@v1
-        id: ndk
-        with:
-          ndk-version: r27c
-          local-cache: false
-
-      - name: the NDK actually runs
-        run: |
-          set -euo pipefail
-          clang="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
-          "$clang" --version
-
-      - run: pnpm install --frozen-lockfile
-
-      # `packages/native` is outside the workspace, so the root install does not bring the Tauri CLI.
-      - run: pnpm --dir packages/native install --frozen-lockfile
-
-      # `tauri android init` writes it with this machine's `CARGO_HOME`, so it is gitignored. `init` also reverts six hand-edits,
-      # which the next step puts back.
-      - name: the one generated file a clone does not carry
-        run: pnpm --dir packages/native exec tauri android init --skip-targets-install
-        env:
-          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-
-      # Without this the census below reads a build with the hand-edits reverted, the R8 keep rule among them.
-      - name: put the committed half of gen/android back
-        run: git checkout -- packages/native/src-tauri/gen/android
-
-      - name: assemble the release APK
-        run: pnpm --dir packages/native exec tauri android build --apk --target aarch64
-        env:
-          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-
-      # Read out of the APK and not R8's `usage.txt`: the verifier's Kotlin half has to be in the dex.
-      - name: the TLS verifier survived R8
-        run: |
-          set -euo pipefail
-          apk=$(find packages/native/src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -1)
-          [ -n "$apk" ] || { echo "no APK was produced" >&2; exit 1; }
-          echo "APK: $apk ($(wc -c < "$apk") bytes)"
-          work=$(mktemp -d)
-          unzip -q "$apk" -d "$work" 'classes*.dex' 'lib/arm64-v8a/*.so'
-          if ! grep -qa platformverifier "$work"/classes*.dex; then
-            echo "::error::R8 stripped org.rustls.platformverifier out of the APK." >&2
-            echo "The Rust TLS stack looks that class up by name over JNI, so every" >&2
-            echo "HTTPS call would fail at run time. The keep rule in" >&2
-            echo "gen/android/app/proguard-rules.pro is what stops it." >&2
-            exit 1
-          fi
-          echo "ok  the verifier's Kotlin half is in classes.dex"
-          # And the other side of the same fact: the Rust really does look it up,
-          # so the keep rule is load-bearing rather than kept out of habit.
-          grep -qa 'org.rustls.platformverifier' "$work"/lib/arm64-v8a/*.so \
-            && echo "ok  and the native library still resolves it by name"

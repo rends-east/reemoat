@@ -40,7 +40,6 @@ check("nor is anything under it", containedIn(join(escape, "proj"), uAb), false)
 
 process.stdout.write("\nresolveCwd\n");
 
-// The body bound must not wrap uploads: they stream to disk against MAX_UPLOAD_BYTES with their own counter.
 {
   process.stdout.write("\nhow much one request may carry\n");
 
@@ -59,7 +58,6 @@ process.stdout.write("\nresolveCwd\n");
     "payload_too_large",
   );
 
-  // The control: an ordinary body must still pass, or a daemon refusing everything would satisfy the check above.
   const ordinary = await app.fetch(
     new Request("http://d/sessions", {
       method: "POST",
@@ -84,13 +82,11 @@ check("so is one somewhere else entirely", await cwdCode(join(uAbcd, "proj")), "
 check("so is a path that walks up and back down", await cwdCode(join(uAb, "..", "u_abcd")), "(accepted)");
 check("and so is a symlink pointing out of the tree", await cwdCode(escape), "(accepted)");
 check("~ means the daemon user's home again", await resolveCwd("~"), realpathSync(homedir()));
-// What survives, and all three are answers to "can this be done", not "may it be".
 check("a relative path is refused", await cwdCode("proj"), "invalid_path");
 check("an empty path is refused", await cwdCode("   "), "invalid_path");
 check("a path that is not there is refused", await cwdCode(join(uAb, "nope")), "not_found");
 check("and a file is not a directory", await cwdCode(aFile), "not_a_directory");
 
-// A stalled mount cannot be built here, so assert the shape: these return promises, keeping filesystem work off the event loop.
 process.stdout.write("\na stalled directory cannot block the daemon\n");
 {
   const listing = listDirs(null, { roots: [uAb], showHidden: false });
@@ -108,7 +104,6 @@ process.stdout.write("\na stalled directory cannot block the daemon\n");
 }
 
 process.stdout.write("\nan unknown id is 404 on every per-session route\n");
-// Both directions per route: a 404 alone passes for a route that 404s for everybody. stream gets a real upgrade below instead.
 for (const [name, real, absent] of [
   ["events", "/sessions/s_one/events", "/sessions/s_nope/events"],
   ["changes", "/sessions/s_one/changes", "/sessions/s_nope/changes"],
@@ -118,7 +113,6 @@ for (const [name, real, absent] of [
     "/sessions/s_nope/changes/diff?path=notes.txt",
   ],
   ["workspace", "/sessions/s_one/workspace", "/sessions/s_nope/workspace"],
-  // files is not here: its positive control answers raw bytes and get parses JSON, so it is covered where a Response is read.
   ["upload download", "/sessions/s_one/uploads/u_x", "/sessions/s_nope/uploads/u_x"],
   ["commands", "/sessions/s_one/commands", "/sessions/s_nope/commands"],
 ] as const) {
@@ -126,14 +120,12 @@ for (const [name, real, absent] of [
   check(`and ${name} answers one that does`, (await get(real, "u_alice")).status !== 404, true);
 }
 
-// A restored row has no live agent: commands answers an empty list at revision 0 rather than a refusal, so the composer draws no menu.
 check("a session with no live agent has no commands", (await get("/sessions/s_one/commands", "u_alice")).body, {
   revision: 0,
   commands: [],
   dropped: 0,
 });
 
-// A POST, so outside the loop; its positive control answers 409 (no live agent), which is not 404.
 const configTheirs = await app.fetch(
   new Request("http://d/sessions/s_nope/config", {
     method: "POST",
@@ -151,8 +143,6 @@ const configMine = await app.fetch(
 );
 check("and config answers one that does", configMine.status !== 404, true);
 
-// A limit is safe only because it switches to listRank order, so a cut drops rows nobody is waiting on.
-// Must run above the meta block: its pin side effects change what this orders.
 process.stdout.write("\nlisting sessions, and the cut that reorders\n");
 {
   const unbounded = await get("/sessions", "u_alice");
@@ -169,7 +159,6 @@ process.stdout.write("\nlisting sessions, and the cut that reorders\n");
     cut.body.sessions.map((session: { id: string }) => session.id),
     ["s_two"],
   );
-  // total and truncated are always present, so a client can tell a gone session from one outside the window.
   check("while still reporting how many there really are", cut.body.total, 3);
   check("and saying that it stopped short", cut.body.truncated, true);
 
@@ -185,7 +174,6 @@ process.stdout.write("\nlisting sessions, and the cut that reorders\n");
   check("a negative limit clamps rather than inverting the cut", negative.body.sessions.length, 0);
   check("and still says the list is not whole", negative.body.truncated, true);
 
-  // A non-numeric limit takes boundedInt's own fallback, a different path from the negative clamp.
   for (const [name, query] of [
     ["a word", "abc"],
     ["an empty value", ""],
@@ -201,7 +189,6 @@ process.stdout.write("\nlisting sessions, and the cut that reorders\n");
   }
 }
 
-// A stronger control than config's: setMeta is allowed on a terminal session, so this asserts a real 200 and title.
 const metaOf = async (id: string, sub: string, body: unknown) =>
   app.fetch(
     new Request(`http://d/sessions/${id}/meta`, {
@@ -228,13 +215,11 @@ check(
 );
 check("and an empty body is refused too", (await metaOf("s_one", "u_alice", {})).status, 400);
 {
-  // null clears and re-arms title derivation from the next prompt; an absent field leaves it alone.
   const cleared = await metaOf("s_one", "u_alice", { title: null });
   check("null clears the title back to unnamed", (await cleared.json() as any).session.title, null);
 }
 
 {
-  // Compatibility contract: an absent rank reads as a daemon that cannot store order, so it must be null, never omitted.
   const listed = await app.fetch(
     new Request("http://d/sessions", { headers: { authorization: `Bearer ${tokenFor("u_alice")}` } }),
   );
@@ -250,9 +235,7 @@ check("and an empty body is refused too", (await metaOf("s_one", "u_alice", {}))
   const unplaced = await metaOf("s_one", "u_alice", { rank: null });
   check("and null clears it back to following its age", (await unplaced.json() as any).session.rank, null);
 
-  // A non-finite rank breaks the sort: Infinity holds the top for ever, NaN stops the comparator being a total order.
   check("a position that is not a number is refused", (await metaOf("s_one", "u_alice", { rank: "3" })).status, 400);
-  // Raw bytes on purpose: JSON.stringify turns Infinity into null, which is the legal clear body.
   const overflow = await app.fetch(
     new Request("http://d/sessions/s_one/meta", {
       method: "POST",
@@ -263,13 +246,10 @@ check("and an empty body is refused too", (await metaOf("s_one", "u_alice", {}))
   check("and one that is not finite is refused too", overflow.status, 400);
   check("and the refusals changed nothing", (await (await metaOf("s_one", "u_alice", { title: null })).json() as any).session.rank, null);
 
-  // Drop-into-Pinned writes pinned and rank in one request, so it cannot half-apply.
   const both = await metaOf("s_one", "u_alice", { pinned: true, rank: 42 });
   const meta = (await both.json() as any).session;
   check("a pin and a position land in one request", [meta.pinned, meta.rank], [true, 42]);
 
-  // A position is not a listRank tier: resolveDrop re-spaces whole folders, and the prune reads pinned only.
-  // s_one is reset first, or two pinned rows fill limit=2 under either rule; equal createdAt ties fall back to input order.
   await metaOf("s_one", "u_alice", { pinned: false, rank: null });
   await metaOf("s_three", "u_alice", { rank: 1_900_000_000_000 });
   const positioned = await get("/sessions?limit=2", "u_alice");
@@ -283,7 +263,6 @@ check("and an empty body is refused too", (await metaOf("s_one", "u_alice", {}))
 
 process.stdout.write("\na session's nickname\n");
 {
-  // The fixture rows were written with none, as an older build wrote them; all three have ended, and still hold one.
   const listed = (await get("/sessions", "u_alice")).body.sessions as { id: string; nickname: string }[];
   const held = listed.map((session) => session.nickname);
   check(
@@ -320,7 +299,6 @@ process.stdout.write("\na session's nickname\n");
   check("the longest one allowed is taken", (await metaOf("s_one", "u_alice", { nickname: "x".repeat(MAX_NICKNAME_CHARS) })).status, 200);
   await metaOf("s_one", "u_alice", { nickname: "scout" });
 
-  // The cwd does not exist, so a nickname check that let this through would answer the path's refusal instead, and spawn nothing.
   const create = async (nickname: unknown) => {
     const response = await app.fetch(
       new Request("http://d/sessions", {
@@ -346,8 +324,6 @@ process.stdout.write("\na session's nickname\n");
   check("the snapshot always carries it", listed.every((session) => isNickname(session.nickname)), true);
 }
 
-// A DELETE with `machine:admin` still cannot invent a session. The scope widens
-// what may be done to a row, never which rows exist.
 const adminDelete = await app.fetch(
   new Request("http://d/sessions/s_nope/workspace", {
     method: "DELETE",
@@ -356,7 +332,6 @@ const adminDelete = await app.fetch(
 );
 check("machine:admin cannot reach an id that does not exist", adminDelete.status, 404);
 
-// session:message passes the scope gate by itself, so on a capability naming no link the route is what refuses (Q7.150).
 process.stdout.write("\na message capability that names no link\n");
 {
   const linkDb = new DatabaseSync(":memory:");
@@ -395,7 +370,6 @@ process.stdout.write("\na message capability that names no link\n");
     await answered(signedClaims({})),
     ["GET /peer/agents: 403 not_a_link", "POST /peer/messages: 403 not_a_link", "POST /peer/notices: 403 not_a_link"],
   );
-  // The control: a route refusing everybody would pass the check above.
   check(
     "while a whole link on the same app gets past it to each route's own answer",
     await answered(signedClaims({ lnk: "lk_whole", src: "m_other", srcl: "studio" })),

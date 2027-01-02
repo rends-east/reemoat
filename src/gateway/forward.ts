@@ -12,28 +12,23 @@ import type { GatewayDeps, GatewayFault, GrantSpec, UpstreamResponse } from "./t
 
 export type RequestKind = "infer" | "count";
 
-/** What each protocol's client appends to the address it was given. An Anthropic base carries no version segment; the OpenAI ones do. */
 const UPSTREAM_PATH: Record<WireProtocol, Record<RequestKind, string | null>> = {
   "anthropic-messages": { infer: "/v1/messages", count: "/v1/messages/count_tokens" },
   "openai-responses": { infer: "/responses", count: null },
   "openai-chat": { infer: "/chat/completions", count: null },
 };
 
-/** Copied from the harness's request and nothing else is: its credential headers, session ids and installation ids stop here. */
 const PASSED_REQUEST_HEADERS = ["content-type", "accept", "user-agent", "anthropic-version", "anthropic-beta", "openai-beta"];
 const PASSED_RESPONSE_HEADERS = ["content-type", "retry-after"];
 
 const MAX_REFUSAL_BYTES = 4096;
 const MAX_QUOTED_CHARS = 200;
-/** An answer that is not a stream is held whole to be translated; a turn's worth of text is kilobytes. */
 const MAX_WHOLE_ANSWER_BYTES = 32 * 1024 * 1024;
-/** Sent where a harness names no version and the endpoint requires one, which grok's Messages requests do not (Q6.127). */
 const ANTHROPIC_VERSION = "2023-06-01";
 
 export interface ForwardRequest {
   spec: GrantSpec;
   kind: RequestKind;
-  /** The query string as the harness sent it, leading question mark included. */
   search: string;
   headers: IncomingHttpHeaders;
   body: Buffer;
@@ -86,7 +81,6 @@ export async function forward(request: ForwardRequest, res: ServerResponse, deps
       if (typeof value === "string") headers[name] = value;
     }
   } else {
-    // A translated request is this daemon's own: nothing the harness said about itself or its protocol describes it.
     const context = { model: spec.model ?? (typeof asked === "string" ? asked : "") };
     const out = translator === null ? { untranslatable: UNCARRIED } : translator.request(parsed, context);
     if ("untranslatable" in out) {
@@ -103,7 +97,6 @@ export async function forward(request: ForwardRequest, res: ServerResponse, deps
   const shape = system.signIn === null ? undefined : SHAPES[system.signIn];
   const wantsStream = (parsed as { stream?: unknown } | null)?.stream === true;
   if (shape !== undefined && request.kind === "infer") {
-    // Such a system answers only as a stream, and nothing here assembles one into the whole answer a harness asked for.
     if (!wantsStream) {
       refuse({
         code: "gateway_untranslatable",
@@ -144,13 +137,11 @@ export async function forward(request: ForwardRequest, res: ServerResponse, deps
     );
     return;
   }
-  // Last, so nothing the harness sent can stand where the key goes.
   Object.assign(headers, signed);
 
   let upstream: UpstreamResponse;
   try {
     upstream = await deps.transport.send({
-      // A query is the inbound protocol's own, and means nothing to another.
       url: `${spec.outbound.baseUrl}${path}${translator === null ? request.search : ""}`,
       headers,
       body,
@@ -167,7 +158,6 @@ export async function forward(request: ForwardRequest, res: ServerResponse, deps
     return;
   }
 
-  // A plan's limit clears in hours, and a 429 is what every harness spends minutes retrying.
   const spent = system.signIn !== null && upstream.status === 429;
   if (upstream.status === 401 || upstream.status === 403 || spent) {
     const said = await refusalOf(upstream);
@@ -195,7 +185,6 @@ export async function forward(request: ForwardRequest, res: ServerResponse, deps
     if (value !== null) passed[name] = value;
   }
   res.writeHead(upstream.status, passed);
-  // At once: a harness waits on the first byte of a stream, and a model may think for a minute before the second.
   res.flushHeaders();
   if (upstream.body === null) {
     res.end();
@@ -204,14 +193,12 @@ export async function forward(request: ForwardRequest, res: ServerResponse, deps
   try {
     await pipeline(Readable.fromWeb(upstream.body as never), res);
   } catch {
-    // A stream cut on either side ends as a cut: every harness measured retries one, and nothing here could finish the answer.
     res.destroy();
   }
 }
 
 const UNCARRIED = "This agent's requests cannot be carried to this provider.";
 
-/** The provider's answer in the protocol the harness asked in: an error as that protocol's error, a stream event by event, anything else whole. */
 async function answerTranslated(
   translator: Translator,
   context: { model: string },
@@ -244,7 +231,6 @@ async function answerTranslated(
       return;
     }
     const answer = translator.whole(upstream.status, value, context);
-    // An answer the provider failed comes back in the error's shape, and a 200 around it would read as a reply.
     json((answer as { type?: unknown } | null)?.type === "error" ? 502 : 200, answer);
     return;
   }
@@ -270,7 +256,6 @@ async function answerTranslated(
   } catch {
     finished = false;
   }
-  // An answer that never finished ends as a cut, never as a short reply: every harness measured retries a cut.
   if (finished) res.end();
   else res.destroy();
 }
@@ -291,7 +276,6 @@ async function wholeOf(upstream: UpstreamResponse, limit: number): Promise<strin
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** The vendor's own words for a refused key, bounded, as one line. */
 async function refusalOf(upstream: UpstreamResponse): Promise<string | null> {
   if (upstream.body === null) return null;
   const reader = upstream.body.getReader();

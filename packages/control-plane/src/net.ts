@@ -1,15 +1,24 @@
-// The caller's address keys the throttles, so x-forwarded-for is believed only as far as REEMOAT_CP_TRUSTED_PROXY_HOPS says.
+import { isIPv6 } from "node:net";
 
 export const MAX_ADDRESS_CHARS = 64;
 
-/** Zero ignores x-forwarded-for. Behind a TLS proxy that puts every caller in one throttle bucket, so install asks and main.ts warns. */
+export function countedAddress(address: string): string {
+  const bare = address.split("%", 1)[0] ?? "";
+  if (!isIPv6(bare)) return address;
+  const [head = "", tail] = new URL(`http://[${bare}]`).hostname.slice(1, -1).split("::");
+  const left = head === "" ? [] : head.split(":");
+  const right = tail === undefined || tail === "" ? [] : tail.split(":");
+  const groups = [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right];
+  if (groups.slice(0, 5).every((group) => group === "0") && groups[5] === "ffff") return groups.slice(6).join(":");
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}
+
 export const DEFAULT_TRUSTED_PROXY_HOPS = 0;
 
 export function forwardingIgnored(forwardedFor: string | undefined, trustedHops: number): boolean {
   return trustedHops <= 0 && (forwardedFor ?? "").trim().length > 0;
 }
 
-/** The socket wins unless a hop count says otherwise; entries count from the right, the end your own proxy appends to. */
 export function callerAddressOf(
   forwardedFor: string | undefined,
   remoteAddress: string | undefined,
@@ -27,7 +36,15 @@ function trustedFrom(forwardedFor: string | undefined, trustedHops: number): str
     .split(",")
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
-  // Fewer entries than hops: the request did not come through the configured chain.
   if (entries.length < trustedHops) return null;
   return entries[entries.length - trustedHops] ?? null;
+}
+
+export function isBrowserReachable(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
 }

@@ -24,7 +24,6 @@ async function main(): Promise<number> {
       prompt: { type: "string" },
       json: { type: "boolean", default: false },
       raw: { type: "boolean", default: false },
-      // allowNegative is what lets the documented --no-logs parse under strict.
       logs: { type: "boolean", default: true },
       help: { type: "boolean", default: false },
     },
@@ -36,7 +35,6 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return 0;
   }
-  // Built-ins only: a bare Session has no store to resolve a plugin harness from.
   if (!values.agent || !isBuiltinAgentId(values.agent)) {
     console.error(`error: --agent must be one of ${AGENT_IDS.join(", ")}\n\n${USAGE}`);
     return 2;
@@ -49,7 +47,6 @@ async function main(): Promise<number> {
   const cwd = resolve(values.cwd ?? process.cwd());
   const printer = values.json ? jsonPrinter() : prettyPrinter(values.logs);
 
-  // Having a resolver declares elicitation support, without which claude's adapter disallows AskUserQuestion; it declines rather than invent an answer.
   const session = await Session.start({
     agent: values.agent,
     cwd,
@@ -67,7 +64,6 @@ async function main(): Promise<number> {
     },
   });
 
-  // Tagged _raw so --raw --json stays one NDJSON stream; subscribed after start, so handshake updates are not seen.
   const offRaw = values.raw
     ? session.onRawUpdate((notification) => {
         process.stdout.write(`${JSON.stringify({ _raw: notification })}\n`);
@@ -79,7 +75,6 @@ async function main(): Promise<number> {
     printer.print({ type: "agent_config", ...config });
   });
 
-  // Read once, then subscribed: usage is out of band, and between turns there is no next update.
   const initialUsage = session.contextUsage;
   if (initialUsage !== null) {
     printer.print({ type: "context_usage", used: initialUsage.used, size: initialUsage.size });
@@ -116,7 +111,6 @@ async function main(): Promise<number> {
   return interrupted ? 130 : exitCode;
 }
 
-/** Wider than SessionEvent: context_usage is not a wire event and exists only in this file. */
 type Printable = SessionEvent | { type: "context_usage"; used: number; size: number };
 
 interface Printer {
@@ -140,7 +134,6 @@ function prettyPrinter(showLogs: boolean): Printer {
 
   const start = Date.now();
   const counts = new Map<string, number>();
-  /** An unseen parent renders at depth 0, as in the browser; the daemon never reorders to build a tree. */
   const parents = new Map<string, string | null>();
   const depthOf = (id: string): number => {
     let depth = 0;
@@ -149,7 +142,6 @@ function prettyPrinter(showLogs: boolean): Printer {
   };
   let stopReason: string | null = null;
   let streamingText = false;
-  /** Reasoning and reply stream separately; a switch has to break the line. */
   let streamingThought = false;
 
   const stamp = () => dim(`${((Date.now() - start) / 1000).toFixed(1).padStart(5)}s `);
@@ -176,7 +168,6 @@ function prettyPrinter(showLogs: boolean): Printer {
           break;
         }
         case "context_usage": {
-          // A percentage, because that is what clients draw and what the registry's fan-out is keyed on.
           const pct = event.size > 0 ? `${Math.round((event.used / event.size) * 100)}%` : "?";
           line(dim(`  ▦ context ${event.used}/${event.size > 0 ? event.size : "unknown"} (${pct})`));
           break;
@@ -220,7 +211,6 @@ function prettyPrinter(showLogs: boolean): Printer {
         case "tool_call_update": {
           const pad = "  ".repeat(depthOf(event.toolCallId));
           if (event.status) line(dim(`${pad}   ↳ ${event.status}${event.title ? ` · ${event.title}` : ""}`));
-          // Clipped to a few lines: this is a progress view, not a terminal.
           for (const block of event.content ?? []) {
             for (const outLine of block.split("\n").slice(0, 6)) {
               if (outLine.length > 0) line(dim(`     ${outLine.slice(0, 160)}`));

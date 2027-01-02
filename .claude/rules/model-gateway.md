@@ -30,7 +30,7 @@ reaches which system; this file answers what stands between them. Q7.155, Q7.157
 ## Invariants
 
 - **Loopback only, on a port the OS picks**, its own listener and never a route on the
-  Hono app: that one sits behind the relay, the token gate and a body bound, and
+  Hono app: that one sits behind the token gate and a body bound, and
   compresses what it answers. `PeerMcpEndpoint`'s shape (Q2.236).
 - **One credential per agent process, closed with it.** `applySystem` opens the grant,
   or `launchThroughDoor` before the spawn, and hangs its `close` on `client.closed`, so
@@ -90,7 +90,7 @@ harness with a row is routed `via: "gateway"`, a plugin's harness `via: "direct"
   nothing of a person's config is merged under the door, no sign-in of theirs is there
   to spend, and their own sessions are left alone. grok's is per session because its
   file holds one default; nothing removes one yet.
-- **`hostedProtocols` is what the app is sent** (`AgentRouting.hosts`) to intersect with
+- **`hostedProtocols` is what a client is sent** (`AgentRouting.hosts`) to intersect with
   `SystemInfo.protocols`. `daemoncheck` holds it to `hostable`'s answer on every cell.
 - `pnpm doorprobe --door <harness>:door --gateway <protocol>` drives the production
   door of a real harness through the real gateway to the recorder.
@@ -158,3 +158,7 @@ the one, and `REEMOAT_CHATGPT_PLAN` lists it. Q7.160.
 | In flight per credential | 16, then 429 |
 | A vendor's refusal, read for its words | 4 KiB, 200 characters quoted |
 | An answer held whole to be translated | 32 MiB; a stream is carried event by event and never held |
+
+## Easy to undo by accident
+
+- `REAL_IDENTITY` in `signin/identity.ts` refuses redirects: following one sends a code or refresh token to an address no flow named.

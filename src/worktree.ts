@@ -36,7 +36,6 @@ export interface RepoInfo {
   gitDir: string | null;
   commonDir: string | null;
   toplevel: string | null;
-  /** The main worktree — where `worktree add`/`remove`/`prune` have to run. */
   mainRoot: string | null;
   linked: boolean;
   headCommit: string | null;
@@ -92,7 +91,6 @@ export interface WorktreeEntry {
 export interface WorkspaceStatus {
   mode: SessionWorkspace["mode"];
   root: string;
-  /** `null` means could not tell (a stalled mount), never deleted; `registered` is three-valued the same way. */
   exists: boolean | null;
   registered: boolean | null;
   branch: string | null;
@@ -100,11 +98,8 @@ export interface WorkspaceStatus {
   headCommit: string | null;
   commitsAhead: number | null;
   hasRemote: boolean;
-  /** Commits reachable from HEAD but from no remote-tracking ref. Null with no remotes. */
   unpushed: number | null;
-  /** Commits HEAD reaches and no branch, tag or remote does: they end with the worktree, whose HEAD is all that names them. */
   unbranched: number | null;
-  /** `kept` counts the ignored paths nothing would rebuild, and `keptPaths` names the first of them. */
   dirty: StatusCounts | null;
   locked: boolean;
 }
@@ -117,7 +112,6 @@ interface StatusCounts {
   keptPaths: string[];
 }
 
-/** Why a removal did not happen; `force` cures every one, and a count we could not take is never read as zero. */
 export type RemoveRefusal =
   | { code: "dirty"; message: string; tracked: number; untracked: number; ignored: number }
   | { code: "unpushed_commits"; message: string; count: number; hasRemote: boolean }
@@ -133,15 +127,12 @@ export type RemoveWorkspaceResult =
   | { kind: "not_applicable"; reason: "plain_directory" };
 
 export interface CreateWorkspaceOptions {
-  /** Absolute, already through `resolveCwd`. */
   cwd: string;
   sessionId: string;
   policy: "auto" | "require" | "never";
   worktreeRoot: string;
   branchPrefix: string;
   branchHint?: string | null;
-  /** A branch that already exists, checked out as it is rather than made: a task's code that came from another machine (Q2.269). */
-  from?: string | null;
   runner: GitExec;
 }
 
@@ -150,7 +141,6 @@ export interface CreateWorkspaceResult {
   warnings: WorkspaceWarning[];
 }
 
-/** Outside every repository, or each worktree shows as untracked in the parent; defaults to `worktrees` under the state root (Q7.148). */
 export function resolveWorktreeRoot(spec: string | undefined, root: string = resolveStateRoot(undefined)): string {
   const raw = (spec ?? "").trim();
   if (raw.length === 0) return join(root, "worktrees");
@@ -164,7 +154,6 @@ export function resolveWorktreeRoot(spec: string | undefined, root: string = res
   return expanded;
 }
 
-/** Human-readable, plus enough hash to stay unique when two repos share a name. */
 function repoKey(mainRoot: string, commonDir: string): string {
   const base = (mainRoot.split(sep).pop() ?? "repo").replace(/[^A-Za-z0-9._-]/g, "-").slice(0, 48);
   const hash = createHash("sha256").update(commonDir).digest("hex").slice(0, 8);
@@ -186,7 +175,6 @@ export async function inspectRepo(dir: string, runner: GitExec): Promise<RepoInf
     dirty: null,
   };
 
-  // Separate from the call below: `--show-toplevel` dies in a bare repo, which would then read as not a repo.
   let bare = false;
   let insideWorkTree = false;
   try {
@@ -206,7 +194,6 @@ export async function inspectRepo(dir: string, runner: GitExec): Promise<RepoInf
     ? ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]
     : ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel"];
   const paths = linesOf(await runner.run(located, structural(dir)));
-  // A git that does not know the option prints it back and answers relative paths, exit 0 (Q6.128).
   if (paths[0] === "--path-format=absolute") throw tooOldGit(located, null);
   const gitDir = paths[0] ?? null;
   const commonDir = paths[1] ?? null;
@@ -236,7 +223,6 @@ export async function inspectRepo(dir: string, runner: GitExec): Promise<RepoInf
     commonDir,
     toplevel,
     mainRoot: mainRoot ?? null,
-    // Authoritative: inside a linked worktree, --git-dir is <common>/worktrees/<name>.
     linked: gitDir !== null && commonDir !== null && gitDir !== commonDir,
     headCommit,
     headBranch,
@@ -244,7 +230,6 @@ export async function inspectRepo(dir: string, runner: GitExec): Promise<RepoInf
   };
 }
 
-/** Below the floor nothing here is measured; a version that cannot be read is let through to the answers themselves. */
 async function refuseOldGit(dir: string, runner: GitExec): Promise<void> {
   const asked = ["--version"];
   let output: string;
@@ -267,7 +252,6 @@ export async function listWorktrees(dir: string, runner: GitExec): Promise<Workt
   try {
     tokens = splitNul((await runner.run(["worktree", "list", "--porcelain", "-z"], options)).stdout);
   } catch (error) {
-    // Before 2.36 the listing takes no -z and git says so in a usage error (Q6.128).
     if (!(error instanceof GitError && error.exitCode === 129 && /unknown switch [`']z'/.test(error.stderr))) {
       throw error;
     }
@@ -282,7 +266,6 @@ export async function listWorktrees(dir: string, runner: GitExec): Promise<Workt
     current = null;
   };
 
-  // With -z the blank line between records becomes an empty token.
   for (const token of tokens) {
     const line = token.toString("utf8");
     if (line.length === 0) {
@@ -292,7 +275,6 @@ export async function listWorktrees(dir: string, runner: GitExec): Promise<Workt
     const space = line.indexOf(" ");
     const key = space === -1 ? line : line.slice(0, space);
     const value = space === -1 ? "" : line.slice(space + 1);
-    // By line, the only thing a line outside the listing's own words can be is the rest of a path.
     if (byLine && !LISTED_KEYS.has(key)) {
       throw new GitError(
         "git_failed",
@@ -369,7 +351,6 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
         "this is a bare repository, so there is no working tree for an agent to run in",
       );
     }
-    // A plain session on a repo still records the base commit, so the changes API has one code path.
     return {
       workspace: {
         mode: "plain",
@@ -444,7 +425,6 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     });
   }
 
-  // Warn, never refuse: a dirty checkout is the common case.
   if (info.dirty && info.dirty.tracked + info.dirty.untracked > 0) {
     warnings.push({
       code: "dirty_source",
@@ -466,14 +446,11 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     );
   }
 
-  // Refuse a symlinked repo directory before the checkout: repoKey is guessable, and a link would redirect the checkout the guarded rm later deletes.
   if (existsSync(repoDir)) {
     let link = false;
     try {
       link = lstatSync(repoDir).isSymbolicLink();
-    } catch {
-      // Vanished between the calls; the containment check below still runs.
-    }
+    } catch {}
     if (link) {
       throw new WorktreeError(
         "outside_worktree_root",
@@ -482,7 +459,6 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
       );
     }
   }
-  // Resolve the deepest existing component and append the rest, so both sides share one namespace under a symlinked root.
   const anchor = existsSync(repoDir) ? repoDir : options.worktreeRoot;
   const candidate = join(realpathQuiet(anchor), relative(anchor, root));
   if (!containedInResolved(candidate, realpathQuiet(options.worktreeRoot))) {
@@ -493,38 +469,21 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
     );
   }
 
-  const existing = options.from?.trim() || null;
-  const branch = existing ?? (await pickBranch(options, repoRoot, warnings, runner));
-  // A sha, never HEAD: the source checkout's HEAD may move before the add.
-  let baseCommit = info.headCommit;
+  const branch = await pickBranch(options, repoRoot, warnings, runner);
+  const baseCommit = info.headCommit;
 
   try {
-    if (existing !== null) {
-      await runner.run(["check-ref-format", "--branch", existing], structural(repoRoot));
-      baseCommit = textOf(
-        await runner.run(["rev-parse", "--verify", "-q", `refs/heads/${existing}`], { dir: repoRoot, timeoutMs: GIT_TIMEOUT_MUTATE_MS, maxBytes: GIT_MAX_LIST_BYTES }),
-      ).trim();
-      // No -b: the branch is the one that came, and this worktree is where it is checked out here.
-      await runner.run(["worktree", "add", "--no-guess-remote", "--", root, existing], {
-        dir: repoRoot,
-        timeoutMs: GIT_TIMEOUT_MUTATE_MS,
-        maxBytes: GIT_MAX_LIST_BYTES,
-      });
-    } else {
-      await runner.run(
-        // Independent of the user's worktree.guessRemote and branch.autoSetupMerge.
-        ["worktree", "add", "--no-track", "--no-guess-remote", "-b", branch, "--", root, baseCommit],
-        { dir: repoRoot, timeoutMs: GIT_TIMEOUT_MUTATE_MS, maxBytes: GIT_MAX_LIST_BYTES },
-      );
-    }
+    await runner.run(
+      ["worktree", "add", "--no-track", "--no-guess-remote", "-b", branch, "--", root, baseCommit],
+      { dir: repoRoot, timeoutMs: GIT_TIMEOUT_MUTATE_MS, maxBytes: GIT_MAX_LIST_BYTES },
+    );
   } catch (error) {
     if (error instanceof WorktreeError) throw error;
     const failure = classifyAddFailure(error, branch, options.branchPrefix, root);
-    if (!DECLINED_ADDS.has(failure.code)) await undoAdd(repoRoot, root, options.worktreeRoot, existing === null ? { branch, at: baseCommit } : null, runner);
+    if (!DECLINED_ADDS.has(failure.code)) await undoAdd(repoRoot, root, options.worktreeRoot, { branch, at: baseCommit }, runner);
     throw failure;
   }
 
-  // Re-checked once created: only realpath can reveal a component that was a link all along.
   if (!containedIn(root, options.worktreeRoot)) {
     throw new WorktreeError(
       "outside_worktree_root",
@@ -538,8 +497,7 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
       mode: "worktree",
       root,
       requestedCwd: options.cwd,
-      // A branch that came from elsewhere is never this session's to delete.
-      git: { repoRoot, commonDir, branch, createdBranch: existing === null, baseCommit },
+      git: { repoRoot, commonDir, branch, createdBranch: true, baseCommit },
       plainReason: null,
       createdAt: Date.now(),
     },
@@ -547,26 +505,19 @@ export async function createWorkspace(options: CreateWorkspaceOptions): Promise<
   };
 }
 
-/** An add git declined before making anything: what stands at the path or under the name is somebody else's. */
 const DECLINED_ADDS: ReadonlySet<string> = new Set(["branch_in_use", "branch_namespace_conflict", "workspace_path_taken"]);
 
-/**
- * Takes back an add that failed after it began. A `post-checkout` hook that exits non-zero, and one killed at the timeout, leave a
- * whole checkout and its branch behind. The branch goes only where it still stands at the commit this add gave it.
- */
 async function undoAdd(
   repoRoot: string,
   root: string,
   worktreeRoot: string,
-  made: { branch: string; at: string } | null,
+  made: { branch: string; at: string },
   runner: GitExec,
 ): Promise<void> {
   const limits = { dir: repoRoot, timeoutMs: GIT_TIMEOUT_LIST_MS, maxBytes: GIT_MAX_LIST_BYTES };
-  // Each is best-effort: the add's own failure is what is reported.
   await runner.run(["worktree", "remove", "--force", "--force", "--", root], limits).catch(() => null);
   if (containedIn(root, worktreeRoot)) await rm(root, { recursive: true, force: true }).catch(() => null);
   await runner.run(["worktree", "prune", "--expire=now"], limits).catch(() => null);
-  if (made === null) return;
   const entries = await listWorktrees(repoRoot, runner).catch(() => null);
   if (entries === null || entries.some((entry) => entry.branch === made.branch || entry.path === root)) return;
   await runner.run(["update-ref", "-d", `refs/heads/${made.branch}`, made.at], limits).catch(() => null);
@@ -665,7 +616,6 @@ export async function inspectWorkspace(workspace: SessionWorkspace, runner: GitE
   if (workspace.mode !== "worktree" || !workspace.git) return base;
 
   const entries = await listWorktrees(workspace.git.repoRoot, runner).catch(() => [] as WorktreeEntry[]);
-  // Sequential, since the literal match usually costs no probe; an unanswered candidate leaves `registered` unknown.
   let entry: WorktreeEntry | undefined;
   let unknownCandidate = false;
   for (const candidate of entries) {
@@ -678,7 +628,6 @@ export async function inspectWorkspace(workspace: SessionWorkspace, runner: GitE
   }
   base.registered = entry !== undefined ? true : unknownCandidate ? null : false;
   base.locked = entry?.locked ?? false;
-  // Could-not-tell takes the gone path: never run git inside it, and the branch is still countable from repoRoot.
   if (base.exists !== true) {
     await countFromRepo(base, workspace.git, runner);
     if (entry?.detached !== true) base.unbranched = base.registered === null ? null : 0;
@@ -686,7 +635,6 @@ export async function inspectWorkspace(workspace: SessionWorkspace, runner: GitE
     return base;
   }
 
-  // Best-effort: a directory that is no longer a usable worktree must not break the routes that exist to recover it.
   base.headCommit = await optional(
     runner.run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
       ...structural(workspace.root),
@@ -705,7 +653,6 @@ export async function inspectWorkspace(workspace: SessionWorkspace, runner: GitE
     .catch(() => []);
   base.hasRemote = remotes.length > 0;
   if (base.hasRemote) {
-    // Reachable from no remote-tracking ref; never @{upstream}, which throws when unset.
     base.unpushed = await count(workspace.root, ["rev-list", "--count", "HEAD", "--not", "--remotes"], runner);
   }
 
@@ -716,7 +663,6 @@ function countUnbranched(dir: string, tip: string, runner: GitExec): Promise<num
   return count(dir, ["rev-list", "--count", tip, "--not", "--branches", "--tags", "--remotes"], runner);
 }
 
-/** Commits on the session's own branch that are nowhere else a push or the base would have put them. HEAD may stand on another branch. */
 async function countOnBranch(
   git: NonNullable<SessionWorkspace["git"]>,
   hasRemote: boolean,
@@ -735,7 +681,6 @@ async function countOnBranch(
   );
 }
 
-/** For a checkout that is gone; `null` counts mean could-not-tell to removeWorkspace, never zero. */
 async function countFromRepo(
   base: WorkspaceStatus,
   git: NonNullable<SessionWorkspace["git"]>,
@@ -791,7 +736,6 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
         ignored: dirty.ignored,
       });
     }
-    // Present but git status did not answer is not clean: refuse rather than let the guarded rm delete it.
     if (status.exists === true && status.dirty === null) {
       refusals.push({
         code: "counts_unknown",
@@ -799,7 +743,6 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
         about: "dirty",
       });
     }
-    // git itself removes these without a word, and nothing brings back an env file or a local database (Q6.132).
     if (dirty && dirty.kept > 0) {
       const more = dirty.kept - dirty.keptPaths.length;
       refusals.push({
@@ -827,11 +770,9 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
         count: status.unbranched,
       });
     }
-    // Only where the branch is one this daemon made, since no other is deleted below.
     if (options.deleteBranch && workspace.git.createdBranch && workspace.git.branch) {
       const orphaned = await countOnBranch(workspace.git, status.hasRemote, runner);
       if (orphaned === null) {
-        // `null` is could-not-tell, never zero.
         refusals.push({
           code: "counts_unknown",
           message:
@@ -857,7 +798,6 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
   const warnings: string[] = [];
   const repoRoot = workspace.git.repoRoot;
   const removeArgs = ["worktree", "remove"];
-  // A locked worktree needs the flag twice.
   if (options.force) removeArgs.push("--force");
   if (options.force && status.locked) removeArgs.push("--force");
   removeArgs.push("--", workspace.root);
@@ -868,13 +808,10 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
   } catch (error) {
     removeError = error;
     warnings.push(describeError(error));
-    // Fall through: the prune handles an already-gone directory and the guarded rm a partial removal.
   }
 
-  // `null` must not delete: never run the rm on a path we could not stat.
   const present = await probeExists(workspace.root);
 
-  // What git declined is refused in its own words (Q2.293). Only a removal it did not finish, or a tree it has no record of, is ours to end.
   if (removeError !== null && !options.force && present === true && !leftHalfRemoved(removeError)) {
     const stderr = removeError instanceof GitError ? removeError.stderr.trim() : describeError(removeError);
     return {
@@ -890,7 +827,6 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
     );
   }
   if (present === true) {
-    // Only inside the managed root: never delete a directory we did not create.
     if (containedIn(workspace.root, options.worktreeRoot)) {
       try {
         await rm(workspace.root, { recursive: true, force: true });
@@ -934,10 +870,8 @@ export async function removeWorkspace(options: RemoveWorkspaceOptions): Promise<
   }
 
   let branchDeleted = false;
-  // Never a branch we did not create: that is where somebody else's commits live.
   if (options.deleteBranch && workspace.git.createdBranch && workspace.git.branch) {
     try {
-      // -D, not -d: the unpushed check above already decided, and -d would judge against the main checkout's branch.
       await runner.run(["branch", "-D", "--", workspace.git.branch], {
         dir: repoRoot,
         timeoutMs: GIT_TIMEOUT_STRUCTURAL_MS,
@@ -987,12 +921,12 @@ async function countStatus(
   const tokens = splitNul(run.stdout);
   for (let i = 0; i < tokens.length; i += 1) {
     const kind = tokens[i]?.[0];
-    if (kind === 0x31 /* 1 */ || kind === 0x75 /* u */) tracked += 1;
-    else if (kind === 0x32 /* 2 */) {
+    if (kind === 0x31 || kind === 0x75) tracked += 1;
+    else if (kind === 0x32) {
       tracked += 1;
-      i += 1; // a rename record spans two NUL-separated tokens
-    } else if (kind === 0x3f /* ? */) untracked += 1;
-    else if (kind === 0x21 /* ! */) {
+      i += 1;
+    } else if (kind === 0x3f) untracked += 1;
+    else if (kind === 0x21) {
       ignored += 1;
       const path = tokens[i]!.subarray(2).toString("utf8");
       if (isRebuilt(path)) continue;
@@ -1005,17 +939,15 @@ async function countStatus(
 
 const NAMED_IGNORED = 8;
 
-/** What an install, a build or a cache puts back by itself. Anything else git ignores may be the only copy, so a name joins only if it is always one of those. */
 const REBUILT_DIRS: ReadonlySet<string> = new Set([
   "node_modules", ".pnpm-store", "bower_components", "dist", "build", "out", "target", "coverage", ".nyc_output",
   ".next", ".nuxt", ".svelte-kit", ".astro", ".turbo", ".vite", ".parcel-cache", ".cache", ".angular",
   "__pycache__", ".venv", "venv", ".tox", ".pytest_cache", ".mypy_cache", ".ruff_cache",
   ".gradle", ".kotlin", "DerivedData", "Pods", ".dart_tool",
 ]);
-/** The three directories that are often a link, which git names without the slash. */
 const REBUILT_FILES = /^(?:node_modules|\.venv|venv|\.DS_Store|Thumbs\.db|\.eslintcache|.+\.(?:pyc|pyo|class|o|tsbuildinfo))$/;
 
-function isRebuilt(path: string): boolean {
+export function isRebuilt(path: string): boolean {
   const parts = path.split("/");
   const last = parts.pop() ?? "";
   return parts.some((part) => REBUILT_DIRS.has(part)) || (last !== "" && REBUILT_FILES.test(last));
@@ -1053,7 +985,6 @@ function realpathQuiet(path: string): string {
   }
 }
 
-/** Same directory, or `null` when a path git reported did not answer (never false); the literal match costs no probe. */
 async function samePath(a: string, b: string): Promise<boolean | null> {
   if (a === b) return true;
   const left = await probeRealpath(a);

@@ -23,27 +23,23 @@ import type { PluginOrigins } from "./origin.js";
 import type { PluginManifest, PluginScope } from "./protocol.js";
 import { MAX_PLUGIN_MESSAGE_BYTES } from "./runtime.js";
 import { PluginStoreError, type PluginDataStore } from "./store.js";
-
-// The plugin API and its scope gate: hygiene rather than a fence, since a plugin is a child process running as this uid.
+import { clip, whole } from "../values.js";
 
 const MAX_PLUGIN_FILE_BYTES = 64 * 1024;
 
 const MAX_PLUGIN_EVENTS = 500;
 const MAX_PLUGIN_EVENT_BYTES = 128 * 1024;
 
-// A page rather than the quota: a full 1 MiB store would not fit the 256 KiB channel, so half the channel.
 const MAX_PLUGIN_ENTRY_BYTES = 128 * 1024;
 
 const MAX_PLUGIN_LOG_CHARS = 500;
 
-// A quarter of the channel: the body is re-escaped as JSON beside the headers, and anything larger could never be delivered.
 export const MAX_PLUGIN_FETCH_BYTES = MAX_PLUGIN_MESSAGE_BYTES / 4;
 
 const PLUGIN_FETCH_TIMEOUT_MS = 10_000;
 const PLUGIN_FETCH_BURST = 30;
 const PLUGIN_FETCH_WINDOW_MS = 60_000;
 
-// Each ask spawns an agent, hence far fewer than net.fetch; the daemon-wide concurrency cap lives in AgentAskRuns.
 const PLUGIN_ASK_BURST = 6;
 const PLUGIN_ASK_WINDOW_MS = 60_000;
 
@@ -65,7 +61,6 @@ export class PluginApiError extends Error {
   }
 }
 
-/** Which scope each method needs. The absence of a method here is a refusal. */
 const SCOPE_OF: Record<string, PluginScope | null> = {
   log: null,
   "sessions.list": "sessions.read",
@@ -89,7 +84,6 @@ const SCOPE_OF: Record<string, PluginScope | null> = {
   "store.keys": "store",
   "store.entries": "store",
   "net.fetch": "net",
-  // The only method that spends the operator's quota; PLUGIN_SCOPE_TEXT in packages/web/src/wire.ts must say so.
   "model.complete": "model",
   "model.list": "model",
 };
@@ -102,7 +96,6 @@ export interface PluginApiOptions {
   maxDiffBytes?: number | undefined;
   onWarning?: (detail: string) => void;
   fetchImpl?: typeof fetch;
-  /** Stamps this plugin's writes so its own echo is not fanned back to it; absent when no plugin host exists. */
   origins?: PluginOrigins;
   ask?: AgentAskRuns;
 }
@@ -143,7 +136,6 @@ export class PluginApi {
     return this.run(manifest, method, input, signal);
   }
 
-  // Only the two methods that spawn an agent honour signal; every other arm finishes on its own.
   private async run(
     manifest: PluginManifest,
     method: string,
@@ -185,7 +177,6 @@ export class PluginApi {
       case "sessions.diff": {
         const managed = this.session(input);
         const path = text(input["path"], "path");
-        // Recomputed from git's own list rather than trusted, as the diff route does: closes the race between listing and diffing.
         const changes = await listChanges(managed.workspace, {
           runner: this.options.git,
           base: input["base"] === "head" ? "head" : "session",
@@ -219,7 +210,6 @@ export class PluginApi {
         const branch = typeof branchRaw === "string" && branchRaw.length > 0 ? branchRaw : null;
         const nickname = optionalNickname(input);
         try {
-          // origin stops a session.created hook from recursing; it must be an argument because create announces before it returns.
           const managed = await registry.create({
             agent: agent as never,
             cwd,
@@ -237,10 +227,7 @@ export class PluginApi {
 
       case "sessions.prompt": {
         const managed = this.session(input);
-        // Parsed before the claim so a malformed body stamps nothing.
         const prompt = text(input["text"], "text");
-        // Claim the turn before prompting (pump can append turn_end synchronously) and undo on refusal; cancel and stop are never stamped.
-        // The route's waits and wake, as a person's, and before the claim: a wake is not a turn.
         const readiness = await registry.readyForMessage(managed, "person");
         if (readiness === "workspace_unresponsive") {
           throw new PluginApiError(readiness, `${managed.workspace.root} did not answer; the filesystem it is on may have stalled`);
@@ -252,7 +239,6 @@ export class PluginApi {
         const result = managed.prompt(prompt, [], "plugin");
         if (result.kind !== "accepted") {
           undo?.();
-          // A turn in flight stays session_busy: a steered message never produces the turn_end that spends the origin claim.
           const kind = result.kind === "turn_in_flight" ? "busy" : result.kind;
           throw new PluginApiError(`session_${kind}`, `that session would not take a prompt: ${kind}`);
         }
@@ -323,7 +309,6 @@ export class PluginApi {
         const requested = text(input["path"], "path");
         const safe = safeRelPath(managed.workspace.root, requested);
         if (!safe.ok) throw new PluginApiError("invalid_path", `that path is not inside the session's tree: ${safe.reason}`);
-        // Re-tested after following symlinks: safeRelPath alone misses a g -> .git link.
         const answer = await probeRequestable(managed.workspace.root, safe.full);
         if (answer === null) {
           throw new PluginApiError("path_unresponsive", `the filesystem holding that path did not answer in ${DESCRIBE_TIMEOUT_MS}ms`);
@@ -336,7 +321,6 @@ export class PluginApi {
         if (probe.size > MAX_PLUGIN_FILE_BYTES) {
           throw new PluginApiError("file_too_large", `a plugin may read at most ${MAX_PLUGIN_FILE_BYTES} bytes of a file`);
         }
-        // Allowed only because the probe above just answered for this path.
         return readFile(safe.full, "utf8");
       }
 
@@ -346,7 +330,6 @@ export class PluginApi {
       case "store.set": {
         const value = input["value"];
         try {
-          // Serialised here so the quota counts the bytes that land in the row.
           this.options.data.set(manifest.id, text(input["key"], "key"), JSON.stringify(value ?? null));
         } catch (error) {
           if (error instanceof PluginStoreError) throw new PluginApiError(error.code, error.message);
@@ -365,7 +348,6 @@ export class PluginApi {
       }
 
       case "store.entries": {
-        // after is the store's own cursor, echoed back rather than computed.
         const prefix = input["prefix"];
         const after = input["after"];
         return this.options.data.entries(
@@ -389,7 +371,6 @@ export class PluginApi {
     }
   }
 
-  // The one outbound door a plugin has, limited to manifest.net hosts; src/ holds three fetch calls: enroll.ts, this, fetchArchive in plugins/source.ts.
   private async fetch(manifest: PluginManifest, input: Record<string, unknown>): Promise<unknown> {
     const raw = text(input["url"], "url");
     let url: URL;
@@ -411,7 +392,6 @@ export class PluginApi {
     const rawHeaders = init["headers"];
     if (rawHeaders !== null && typeof rawHeaders === "object") {
       for (const [key, value] of Object.entries(rawHeaders as Record<string, unknown>)) {
-        // Control characters dropped: a CR in a header value is request splitting.
         if (/[\x00-\x1f\x7f]/.test(String(value))) continue;
         headers[key] = String(value);
       }
@@ -425,7 +405,6 @@ export class PluginApi {
         method: typeof init["method"] === "string" ? (init["method"] as string) : "GET",
         headers,
         body: typeof init["body"] === "string" ? (init["body"] as string) : undefined,
-        // No redirects: the approved allowlist names hosts, not chains.
         redirect: "manual",
         signal: stop,
       });
@@ -435,16 +414,12 @@ export class PluginApi {
 
     const declared = Number(response.headers.get("content-length") ?? "0");
     if (Number.isFinite(declared) && declared > MAX_PLUGIN_FETCH_BYTES) {
-      // Cancel the body before throwing, or the socket is held until the timeout.
       await response.body?.cancel().catch(() => {
-        // Already ended or already errored; there is nothing left to release.
       });
       throw new PluginApiError("response_too_large", `a plugin may read at most ${MAX_PLUGIN_FETCH_BYTES} bytes`);
     }
-    // Charged per chunk: a chunked response has no content-length for the check above.
     const body = await readBounded(response, MAX_PLUGIN_FETCH_BYTES);
     const answer = { status: response.status, headers: Object.fromEntries(response.headers), body };
-    // JSON escaping can outgrow the channel even under MAX_PLUGIN_FETCH_BYTES; the slack covers the answer envelope.
     if (Buffer.byteLength(JSON.stringify(answer), "utf8") > MAX_PLUGIN_MESSAGE_BYTES - 128) {
       throw new PluginApiError(
         "response_too_large",
@@ -454,7 +429,6 @@ export class PluginApi {
     return answer;
   }
 
-  // Fire-and-forget: the refusal code is the only failure report a plugin gets. ACP has no system prompt or token ceiling to offer.
   private async complete(
     manifest: PluginManifest,
     input: Record<string, unknown>,
@@ -467,7 +441,6 @@ export class PluginApi {
     const agent = text(input["agent"], "agent");
     this.knownAgent(agent);
     const prompt = text(input["prompt"], "prompt");
-    // Absent, null and empty all mean the agent's own default.
     const model = typeof input["model"] === "string" ? input["model"] : "";
 
     this.spend(this.askBudget, manifest.id);
@@ -480,7 +453,6 @@ export class PluginApi {
     }
   }
 
-  // Spawns an agent, hence the model scope and the ask budget. An empty list is an answer: kimi offers no model control.
   private async listModels(
     manifest: PluginManifest,
     input: Record<string, unknown>,
@@ -501,7 +473,6 @@ export class PluginApi {
     }
   }
 
-  // Unknown and disabled get different sentences: a switched-off plugin's id is not the author's bug.
   private knownAgent(agent: string): void {
     const machine = this.options.registry.machineCatalogue;
     switch (machine.harnessState(agent)) {
@@ -521,7 +492,6 @@ export class PluginApi {
     const now = Date.now();
     for (const [id, at] of budget.windows) {
       const kept = at.filter((one) => now - one < budget.windowMs);
-      // Sweep every plugin, not just the caller: nothing else would ever drop an uninstalled plugin's entry.
       if (kept.length === 0) budget.windows.delete(id);
       else budget.windows.set(id, kept);
     }
@@ -547,7 +517,6 @@ function summarize(managed: ManagedSession): unknown {
   return managed.snapshot();
 }
 
-/** Absent or null picks one, as the route does; anything else must be a string. */
 function optionalNickname(input: Record<string, unknown>): string | null {
   const value = input["nickname"];
   if (value === undefined || value === null) return null;
@@ -560,10 +529,6 @@ function text(value: unknown, field: string): string {
     throw new PluginApiError("bad_request", `${field} must be a non-empty string`);
   }
   return value;
-}
-
-function whole(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : fallback;
 }
 
 async function readBounded(response: Response, max: number): Promise<string> {
@@ -584,12 +549,7 @@ async function readBounded(response: Response, max: number): Promise<string> {
     }
   } finally {
     await reader.cancel().catch(() => {
-      // Already done or errored; nothing to release.
     });
   }
   return Buffer.concat(chunks).toString("utf8");
-}
-
-function clip(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max)}…` : value;
 }

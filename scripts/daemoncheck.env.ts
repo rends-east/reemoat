@@ -11,7 +11,6 @@ export function check(name: string, got: unknown, want: unknown): void {
   );
 }
 
-/** Asserts a property rather than an exact value; `detail` carries the measurement into the output. */
 export function report(name: string, ok: boolean, detail: string): void {
   if (ok) {
     process.stdout.write(`  ok    ${name}  (${detail})\n`);
@@ -21,7 +20,10 @@ export function report(name: string, ok: boolean, detail: string): void {
   process.stdout.write(`  FAIL  ${name}  (${detail})\n`);
 }
 
-/** Keeps values reachable for the whole run: a parked plugin install's FileHandle, collected unclosed, kills the process. */
+export function said(answer: { status: number; body: any }): string {
+  return `${answer.status}${answer.body?.error?.code ? ` ${answer.body.error.code}` : ""}`;
+}
+
 const retained: unknown[] = [];
 export function retain(...values: unknown[]): void {
   retained.push(...values);

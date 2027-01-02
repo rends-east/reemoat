@@ -1,8 +1,5 @@
 import { domainOf, foldEmail } from "./address.js";
 
-// Pure: date, boundary and messageId are injected, so a driver can assert the bytes.
-// Both parts are base64, not quoted-printable: one rule, 7-bit clean, and no body line can begin with a dot.
-
 export interface MessageAddress {
   address: string;
   name: string | null;
@@ -20,7 +17,6 @@ export interface MessageInput {
   messageId: string;
 }
 
-/** Throws rather than strips: the value is an admin's input, and the throw becomes a recorded delivery failure. */
 export function headerSafe(name: string, value: string): string {
   if (/[\r\n\x00]/.test(value)) {
     throw new Error(`${name} may not contain a line break or a NUL`);
@@ -28,14 +24,12 @@ export function headerSafe(name: string, value: string): string {
   return value;
 }
 
-// A 75-character encoded-word minus its 12-character wrapper leaves 60 base64 characters, i.e. 45 bytes.
 const ENCODED_WORD_BYTES = 45;
 
 function needsEncoding(value: string): boolean {
   return /[^\x20-\x7e]/.test(value);
 }
 
-/** Chunked by code point, never by byte, so no character splits across words. always forces encoding for a name holding a quote. */
 export function encodeWord(value: string, always = false): string {
   if (!always && !needsEncoding(value)) return value;
 
@@ -58,7 +52,6 @@ export function encodeWord(value: string, always = false): string {
   return words.map((part) => `=?UTF-8?B?${Buffer.from(part, "utf8").toString("base64")}?=`).join("\r\n ");
 }
 
-/** A name holding a double quote or a backslash is encoded rather than escaped into a quoted string. */
 export function formatAddress(value: MessageAddress): string {
   const address = headerSafe("address", value.address);
   if (value.name === null || value.name.trim().length === 0) return address;
@@ -73,7 +66,6 @@ export function formatAddress(value: MessageAddress): string {
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/** RFC 5322 with a numeric zone; toUTCString ends in GMT, which is the HTTP form. */
 export function formatDate(date: Date): string {
   const two = (value: number): string => String(value).padStart(2, "0");
   return (
@@ -83,7 +75,6 @@ export function formatDate(date: Date): string {
   );
 }
 
-/** The domain is the sender's, never the host name (a random container id under Docker). */
 export function formatMessageId(id: string, fromAddress: string): string {
   const domain = domainOf(foldEmail(fromAddress));
   return `<${id}@${domain}>`;
@@ -98,12 +89,10 @@ function base64Body(value: string): string {
   return lines.join("\r\n");
 }
 
-/** Applied even though a base64 body cannot start a line with a dot, so changing an encoding can never truncate a message. */
 export function dotStuff(message: string): string {
   return message.replace(/^\./gm, "..");
 }
 
-/** text/plain first: MIME orders alternatives least-preferred first. */
 export function buildMessage(input: MessageInput): string {
   const headers: string[] = [
     `From: ${formatAddress(input.from)}`,
@@ -113,7 +102,6 @@ export function buildMessage(input: MessageInput): string {
     `Message-ID: ${formatMessageId(input.messageId, input.from.address)}`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${headerSafe("boundary", input.boundary)}"`,
-    // Stops an out-of-office reply bouncing back.
     "Auto-Submitted: auto-generated",
   ];
 

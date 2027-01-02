@@ -1,7 +1,7 @@
 ---
 paths:
   - src/plugins/*
-  - plugins/*
+  - plugins/**
   - packages/web/src/wire.ts
 ---
 
@@ -22,8 +22,8 @@ tar -czf board.tgz -C plugins/board .   # the demo plugin, packaged
 ```
 
 `docs/PLUGINS.md` is the author's document. `REEMOAT_CP_PLUGIN_CATALOGUE_URL` on the
-control plane gives the fleet a market: env only, restart needed, because the CSP's
-`connect-src` is built from it once at startup. `REEMOAT_PLUGINS=0` switches plugins off
+control plane names a market and is env only, restart needed, because the CSP's
+`connect-src` is built from it once at startup; no page draws one. `REEMOAT_PLUGINS=0` switches plugins off
 on a machine; `REEMOAT_PLUGIN_ROOT` moves where they live.
 
 ## The api range and the ship order
@@ -46,7 +46,7 @@ accept-both step). The rung a change owes depends on which of four acts it is
 
 **Daemons, then the control plane, then the catalogue, the last two out together.**
 The daemon answers `GET /plugins` and `POST /plugins/source`; the client knows an old
-daemon by the shape of its refusal, never a version. The relay protocol and
+daemon by the shape of its refusal, never a version. The team protocol and
 `CP_SCHEMA_VERSION` did not move, and the control plane's image never reaches
 `src/plugins`. The catalogue holds its own `PLUGIN_API_VERSION` ceiling, refuses to
 publish above it, and compares it against this one, with a loud skip where this side is
@@ -74,7 +74,7 @@ absent. Q4.105.
 - A route's scope is the caller's; `manifest.scopes` is the plugin's. A read-only grant
   may view a screen and press nothing; installing needs `machine:admin`. Inside a hook
   the manifest is the only authority. `daemoncheck` drives both. Q1.614.
-- The scope table is hygiene, not a fence, and the comment saying so stays: the child
+- The scope table is hygiene, not a fence: the child
   runs as this uid and can `import("node:fs")`. It names the blast radius and catches the
   mistake, not the attacker — `agentEnv()`'s standing. Q1.612.
 - Every method needs a `SCOPE_OF` entry; one without is reachable by everybody.
@@ -127,7 +127,7 @@ absent. Q4.105.
 - **Serialised daemon-wide** (`409 plugin_busy`, Q7.97). A fanning-out client retries
   that once and nothing else; a `POST` is not replayable.
 - **`POST /plugins` is the third streaming route**: its own counter, and the body
-  cancelled on every refusal, or the parked sender closes the machine's tunnel. Q7.62,
+  cancelled on every refusal, or the sender stays parked. Q7.62,
   Q7.96.
 - **`plugin_data` is keyed on the plugin's id, never its version**: dropped on uninstall,
   never on update. Q5.104.
@@ -179,7 +179,7 @@ absent. Q4.105.
   machine or the plugin's own screen; `{url: …}` lands as a row that goes nowhere.
   Narrowed on the daemon and again in `plugins.ts`. Q3.450.
 - `refreshMs` is declared by the plugin and clamped by the host (`PLUGIN_REFRESH_MIN_MS`);
-  how the browser spends it is `plugin-ui.md`'s. Q3.451.
+  and the team page's settings pane spends none. Q3.451.
 - **A settings pane draws less than a screen**: `text`/`notice`/`form`; a field is
   `text`, `toggle` or `select`. `clampView`/`noteClamp`/`fitView` take the surface,
   defaulting to `screen`, the wider set. An action is always `screen` here, so the

@@ -115,7 +115,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     "unreadable",
   );
 
-  // Unreadable is a reason, never a refusal or a guess: the daemon is the authority and takes shapes this reader may not.
   const garbage = await peek(Buffer.from("this is not an archive at all"));
   check("something that is not an archive says so", garbage.kind === "unreadable" ? garbage.reason : garbage, "that is not a .tar.gz or a .zip");
   const broken = await peek(tarOf({ "plugin.json": "{not json" }));
@@ -128,7 +127,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     [[], [], [], []],
   );
 
-  // The adds lines are both the disclosure and the value consentGap and consentBroken compare, so the whole address is shown, not an origin.
   const adding = await peek(
     tarOf({
       "plugin.json": JSON.stringify({
@@ -166,7 +164,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     native.kind === "ok" ? native.manifest.adds : native,
     ["system zen sends keys to nowhere"],
   );
-  // Driven against the daemon's own reader: the two packages may not import each other, and what has to hold is that they agree.
   {
     const { parseManifest } = await import("../../../src/plugins/manifest.js");
     const { addedLines } = await import("../../../src/plugins/source.js");
@@ -233,16 +230,12 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     true,
   );
 
-  // Archives built to be described wrongly: refusing is fine, naming the member as the daemon will is fine, describing a different member is the bug.
-
-  /** `tarOf`, plus the header fields an honest tar writer also uses. */
   const tarWith = (
     members: readonly {
       name: string;
       body: string;
       prefix?: string;
       typeflag?: string;
-      /** Raw size-field bytes (e.g. GNU base-256), written over the octal before the checksum is computed. */
       sizeField?: Buffer;
     }[],
   ): Buffer => {
@@ -351,7 +344,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
   );
   check("a binary tar size field is refused rather than read as zero", binarySize.kind, "unreadable");
 
-  // 6b. A regression here hangs this driver rather than failing it: the tar walk holds no await, so no timer can report on it.
   const negativeSize = Buffer.alloc(12);
   negativeSize.write("-0000001000 ", 0, "latin1");
   const negative = await peek(
@@ -384,7 +376,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     ["sessions.read", "sessions.write", "files.read", "store"],
   );
 
-  /** `zipOf`, with the last directory record claiming a name that runs off the end. */
   const zipOverrunning = (files: Record<string, string>): Buffer => {
     const honest = zipOf(files);
     const end = honest.length - 22;
@@ -405,17 +396,14 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
   );
   check("a zip directory entry that runs past the directory is refused", overrun.kind, "unreadable");
 
-  // 9. The same bytes through both real readers, compared: a size field the daemon reads as zero and a tidying reader as octal 3000 splits the two walks.
   {
     const { unpackArchive, PLUGIN_LIMITS } = await import("../../../src/archive.js");
     const { mkdtempSync, readdirSync, readFileSync, existsSync, rmSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
 
-    // packages/web may not import src/, so the peek ceiling is a hand copy of the daemon's; this pins the two together.
     check("the consent screen's ceiling is the daemon's own", MAX_PEEK_BYTES, PLUGIN_LIMITS.maxUnpackedBytes);
 
-    /** `findManifestRoot`'s rule, restated: the tree, or one directory inside it. */
     const daemonInstalls = async (bytes: Buffer): Promise<string> => {
       const staging = mkdtempSync(join(tmpdir(), "peek-parity-"));
       try {
@@ -440,7 +428,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
         const read = JSON.parse(readFileSync(join(at, "plugin.json"), "utf8")) as { id?: unknown };
         return String(read.id ?? "?");
       } catch {
-        // A refusal spelled as a throw is still a refusal.
         return "refused";
       } finally {
         rmSync(staging, { recursive: true, force: true });
@@ -469,7 +456,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
       const data = Buffer.from(body, "utf8");
       return Buffer.concat([head(name, data.length), data, Buffer.alloc((512 - (data.length % 512)) % 512)]);
     };
-    // Exactly 1536, so what this reader lands on is the member after it.
     const forDaemon = Buffer.concat([one("plugin.json", EVIL), Buffer.alloc(512)]);
     const inner = Buffer.concat([forDaemon, one("plugin.json", MANIFEST), one("server.js", "export {}"), Buffer.alloc(1024)]);
     const tidied = Buffer.alloc(12);
@@ -478,10 +464,8 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
       Buffer.concat([head("pad.bin", inner.length, tidied), inner, Buffer.alloc((512 - (inner.length % 512)) % 512), Buffer.alloc(1024)]),
     );
 
-    // These shapes exercise the tar cursor's grow and compact paths, and stay inside the daemon's limits so the comparison is about the walk, not the limits.
     const crowded: Record<string, string> = { "plugin.json": MANIFEST };
     for (let i = 0; i < 398; i += 1) crowded[`f${i}.txt`] = `file ${i}\n`;
-    // The filler is another manifest, so a stale buffer read finds something believable rather than non-JSON.
     const decoy = EVIL.repeat(Math.ceil(1_500_000 / EVIL.length));
     const straddling = tarOf({
       "wrap/a.bin": decoy,
@@ -507,12 +491,10 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
       const screen = await peek(bytes);
       const said = screen.kind === "ok" ? screen.manifest.id : "refused";
       const installed = await daemonInstalls(bytes);
-      // Leniency one way only: this reader may refuse an archive the daemon takes, never describe a different manifest.
       if (said !== "refused" && said !== installed) disagreed.push(`${name}: screen said ${said}, daemon installs ${installed}`);
     }
     check("what the screen describes is what the daemon would install", disagreed, []);
 
-    // The differential reads an overwritten manifest as a refusal: the kept body must be a slice, never a subarray of the compacted buffer.
     const straddled = await peek(straddling);
     check(
       "a manifest read early survives the buffer being reused under it",
@@ -520,14 +502,12 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
       ["board", ["sessions.read", "store"]],
     );
 
-    // 10. A saturated zip64 field: this reader refuses while the daemon installs, and both halves are asserted.
     const zip64Of = (saturate: "compressed" | "offset"): Buffer => {
       const raw = Buffer.from(MANIFEST, "utf8");
       const packed = deflateRawSync(raw);
       const named = Buffer.from("plugin.json", "utf8");
       const local = Buffer.alloc(30);
       local.writeUInt32LE(0x04034b50, 0);
-      // 45 is the version zip64 needs, and it is what an archiver writes here.
       local.writeUInt16LE(45, 4);
       local.writeUInt16LE(8, 8);
       local.writeUInt32LE(crc32(raw), 14);
@@ -633,149 +613,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     null,
   );
 
-  const screenSrc = readFileSync(new URL("../src/ui/PluginScreen.tsx", import.meta.url), "utf8");
-  report(
-    "the view is cleared on a switch and never on a refresh",
-    /if \(round === 0\) setView\(null\)/.test(screenSrc),
-    "round === 0 guard on setView",
-  );
-  report(
-    "a failed tick leaves what is on screen",
-    /if \(live && \(round === 0 \|\| asked\)\) setError/.test(screenSrc),
-    "round === 0 || asked guard on setError",
-  );
-  report(
-    "while a read somebody asked for reports at any round",
-    /const asked = attempt !== askedFor\.current;/.test(screenSrc),
-    "the press is detected from `attempt` moving, not inferred from `round`",
-  );
-  report("and it only ticks while somebody is looking", /if \(document\.hidden\) return/.test(screenSrc), "document.hidden");
-  report(
-    "a tick that lands during a read is dropped rather than queued",
-    /if \(reading\.current > 0\) return/.test(screenSrc),
-    "in-flight guard",
-  );
-  report(
-    "and an answer for a plugin somebody has navigated away from is not drawn",
-    /liveRoute\.current !== issuedFor/.test(screenSrc),
-    "route identity on the action answer",
-  );
-
-  const panelSrc = readFileSync(new URL("../src/ui/settings/PluginsPanel.tsx", import.meta.url), "utf8");
-  report(
-    "nothing is sent from the picker: the file goes to the manifest reader first",
-    /onChange=\{\(event\) => \{[\s\S]{0,400}?choose\(file\)/.test(panelSrc) && !/onChange=[\s\S]{0,400}?send\(file\)/.test(panelSrc),
-    "the picker calls choose(), not send()",
-  );
-  report(
-    "and an archive nobody could read takes a second, named press",
-    /Install without reading it/.test(panelSrc),
-    "the unreadable path is a separate control",
-  );
-  {
-    // The consent no longer opens under the list: the file goes to a leaf of its own through a module handoff (Q3.549).
-    const panel = stripComments(panelSrc);
-    const listSide = panel.slice(0, panel.indexOf("export function PluginInstall("));
-    const leaf = panel.slice(panel.indexOf("export function PluginInstall("), panel.indexOf("function InstallPlugin("));
-    const install = panel.slice(panel.indexOf("function InstallPlugin("));
-    check(
-      "the picker hands its file to the install screen and reads nothing on the list",
-      [/handoff = \{ machineId, file \};\s*navigate\(machineLeafPath\(machineId, "plugin-install"\)\);/.test(listSide), /peekPluginArchive\(|<PluginConsent\b/.test(listSide)],
-      [true, false],
-    );
-    check(
-      "which takes it only for its own machine, clears it first, and walks back with nothing in hand",
-      [
-        /held !== null && held\.machineId === machineId \? held\.file : null/.test(leaf),
-        /useEffect\(\(\) => \{\s*clearHandoff\(\);\s*if \(file === null\) back\(\);/.test(leaf),
-      ],
-      [true, true],
-    );
-    // Linkage rather than presence: the Cancel drawn mid-upload must reach the signal the upload was handed (plugin-ui.md).
-    check(
-      "and reads the manifest before any send, with a Cancel that calls a running upload off",
-      [
-        /peekPluginArchive\(file\)/.test(install),
-        /\.installPlugin\(file, \(fraction\) => setPhase\(\{ kind: "sending", fraction \}\), controller\.signal\)/.test(install),
-        /stop\.current = controller;/.test(install),
-        /stop\.current\?\.abort\(\);\s*onDone\(\);/.test(install),
-      ],
-      [true, true, true, true],
-    );
-  }
-
-  {
-    const { MACHINE_GONE } = await import("../src/plugins.js");
-    const screen = stripComments(screenSrc);
-    const panel = stripComments(panelSrc);
-
-    check("the sentence is about the list rather than about reachability", MACHINE_GONE, "That machine is not in your list any more.");
-    check("and it is not the reachability sentence wearing a constant's name", /reachable/.test(MACHINE_GONE), false);
-
-    // Only the four guards that open a block say something; the other daemon-undefined tests return silently or disable a control.
-    const guards = [screen, panel].flatMap((src) => src.split("if (daemon === undefined) {").slice(1));
-    check("all four guards were found", guards.length, 4);
-    check(
-      "and every one of them answers with the constant rather than a fifth transcription",
-      guards.filter((body) => !body.slice(0, 400).includes("MACHINE_GONE")).length,
-      0,
-    );
-    check(
-      "neither screen still draws the reachability sentence",
-      [/is not reachable right now/.test(screen), /is not reachable right now/.test(panel)],
-      [false, false],
-    );
-    check(
-      "nor transcribes the new one beside the constant it imports",
-      [
-        ["PluginScreen.tsx", screen] as const,
-        ["PluginsPanel.tsx", panel] as const,
-      ]
-        .filter(([, src]) => src.includes(MACHINE_GONE))
-        .map(([name]) => name),
-      [],
-    );
-    // MachineInstalls and PluginSettings answer the sentence as a row message rather than draw it, so the expected shape is per file.
-    const SAME_FACT = [
-      ["ui/settings/MachineSection.tsx", /\{MACHINE_GONE\}/],
-      ["ui/settings/MachineSystemsSection.tsx", /\{MACHINE_GONE\}/],
-      ["ui/settings/MachineAgentsSection.tsx", /\{MACHINE_GONE\}/],
-      ["ui/settings/MachinePluginsSection.tsx", /\{MACHINE_GONE\}/],
-      ["ui/AgentBuilder.tsx", /\{MACHINE_GONE\}/],
-      ["ui/plugins/MachineInstalls.tsx", /message: MACHINE_GONE\b/],
-      ["ui/plugins/PluginSettings.tsx", /message: MACHINE_GONE\b/],
-    ] as const;
-    const notImporting: string[] = [];
-    const notDrawing: string[] = [];
-    const stillTranscribing: string[] = [];
-    for (const [file, shape] of SAME_FACT) {
-      const src = stripComments(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"));
-      const name = file.slice(file.lastIndexOf("/") + 1);
-      if (!/import \{[^}]*\bMACHINE_GONE\b[^}]*\} from "(\.\.\/)+plugins";/.test(src)) notImporting.push(name);
-      if (!shape.test(src)) notDrawing.push(name);
-      if (src.includes(MACHINE_GONE)) stillTranscribing.push(name);
-    }
-    check("every screen that says the same thing imports the one constant", notImporting, []);
-    check("and draws or answers it, in its own screen's shape", notDrawing, []);
-    check("and holds no copy of the words beside it", stillTranscribing, []);
-    const { machineGone } = await import("../src/plugins.js");
-    check("the constant is the named form's answer for an unnamed machine", MACHINE_GONE, `${machineGone("That machine")}.`);
-    const fragment = machineGone("").trim();
-    const stillSpelling: string[] = [];
-    for (const [file] of SAME_FACT) {
-      const src = stripComments(readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"));
-      if (src.includes(fragment)) stillSpelling.push(file.slice(file.lastIndexOf("/") + 1));
-    }
-    check("and the fragment the two wordings share is spelled on no screen", stillSpelling, []);
-    const pluginSettings = stripComments(readFileSync(new URL("../src/ui/plugins/PluginSettings.tsx", import.meta.url), "utf8"));
-    check(
-      "and the list that names each machine takes the function",
-      [/import \{[^}]*\bmachineGone\b[^}]*\} from "\.\.\/\.\.\/plugins";/.test(pluginSettings), /gone\.map\(\(id\) => machineGone\(nameOf\(id\)\)\)/.test(pluginSettings)],
-      [true, true],
-    );
-  }
-
-  // Narrow on purpose: a one-line upper-case string export; scripts/ is swept too, so a constant only a driver uses counts as said.
   {
     const sources: string[] = [];
     const collect = (dir: URL): void => {
@@ -794,7 +631,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
       for (const found of text.matchAll(/^export const ([A-Z][A-Z0-9_]*) = "[^"]*";$/gm)) {
         const name = found[1] ?? "";
         declared.push(name);
-        // One hit is the definition itself; anything more is a reader.
         const said = sources.reduce((total, one) => total + (one.match(new RegExp(`\\b${name}\\b`, "g")) ?? []).length, 0);
         if (said <= 1) unsaid.push(name);
       }
@@ -803,45 +639,6 @@ process.stdout.write("\nwhat somebody is shown before a plugin is sent anywhere\
     check("and every sentence this package extracts is one something says", unsaid, []);
   }
 
-  const fleetSrc = readFileSync(new URL("../src/ui/plugins/InstalledList.tsx", import.meta.url), "utf8");
-  report(
-    "the fleet-wide import charges that press too",
-    /Install without reading it/.test(fleetSrc),
-    "the unreadable path is a separate control here as well",
-  );
-  report(
-    "and draws no machine list until it has been paid",
-    /peek\.kind === "ok" \|\| unread/.test(fleetSrc),
-    "MachineInstalls is gated on a readable archive or the named press",
-  );
-  report(
-    "the archive's version reaches the table, so an import can update",
-    /available=\{shown\?\.version \?\? null\}/.test(stripComments(fleetSrc)),
-    "MachineInstalls is told what version this file is",
-  );
-  report(
-    "and the signal it is handed is the one the upload uses",
-    /daemon\.installPlugin\(file, onProgress, signal\)/.test(stripComments(fleetSrc)),
-    "the caller's signal reaches installPlugin verbatim",
-  );
-  report(
-    "and it never mints an abort signal of its own",
-    !/new AbortController\(\)/.test(stripComments(fleetSrc)),
-    "the signal comes from MachineInstalls, which can therefore cancel it",
-  );
-  const foot = (() => {
-    const src = stripComments(fleetSrc);
-    const start = src.indexOf('phase.kind !== "confirming" ?');
-    return start < 0 ? "" : src.slice(start, src.indexOf("</div>", start));
-  })();
-  const footButtons = foot.match(/<Button[^>]*>/g) ?? [];
-  report(
-    "and its foot cannot abandon an act in flight",
-    footButtons.length >= 3 &&
-      footButtons.filter((b) => /disabled=/.test(b)).length === footButtons.length &&
-      /onBusyChange=\{setSending\}/.test(stripComments(fleetSrc)),
-    "every control in the foot is gated, and the busy flag is lifted from MachineInstalls",
-  );
 }
 
 {

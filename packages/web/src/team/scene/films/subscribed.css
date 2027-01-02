@@ -1,0 +1,42 @@
+.sc-follow {
+  gap: 8px;
+}
+.sc-followed {
+  top: 0;
+  left: 0;
+  opacity: 0;
+}
+.sc-followed .sc-busy {
+  position: static;
+}
+.sc-unread {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-finish);
+  opacity: 0;
+}
+.sc-find {
+  color: var(--color-faint);
+  box-shadow: inset 0 -1px 0 var(--color-edge);
+}
+.sc-find-title {
+  flex: 1;
+  overflow: hidden;
+}
+.sc-find-key {
+  color: var(--color-faint);
+  font-size: 11px;
+}
+.sc-nothing {
+  position: absolute;
+  top: 108px;
+  left: 260px;
+  width: 400px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+}

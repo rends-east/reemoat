@@ -1,0 +1,36 @@
+@keyframes cut-fade {
+  from,
+  to {
+    mask-image: linear-gradient(to var(--cut-to, right), #000 calc(100% - 20px), transparent);
+  }
+}
+
+@utility truncate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip !important;
+  animation: cut-fade linear both;
+  animation-timeline: scroll(self inline);
+  &:dir(rtl) {
+    --cut-to: left;
+  }
+  &:focus-visible {
+    animation: none;
+    mask-image: none;
+  }
+  @media (prefers-contrast: more) {
+    text-overflow: ellipsis !important;
+    animation: none;
+    mask-image: none;
+  }
+}
+
+@supports not (animation-timeline: scroll()) {
+  [data-cut]:not(:focus-visible) {
+    mask-image: linear-gradient(to var(--cut-to, right), #000 calc(100% - 20px), transparent);
+  }
+}
+
+@utility melt-foot {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+}

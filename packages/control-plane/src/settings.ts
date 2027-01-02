@@ -2,10 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { checkEmailAddress } from "./mail/address.js";
 import { MAX_MACHINES_PER_USER } from "./machines.js";
 
-// An instance_settings row wins, else the environment, else unset. Read live with no cache; nothing seeds the table, since schema.sql re-runs on every open.
-
 export const SETTING_KEYS = [
-  // First and apart from registration.*: the admin screen reads a run of one prefix as a section.
   "machines.per_user",
   "registration.enabled",
   "registration.email_domains",
@@ -68,7 +65,6 @@ function statements(db: DatabaseSync): SettingStatements {
   return held;
 }
 
-/** A row wins even when its value is empty; an empty environment variable counts as unset. */
 export function readSetting(db: DatabaseSync, key: SettingKey): Resolved {
   const row = statements(db).read.get(key);
   if (row !== undefined) return { value: String(row["value"]), source: "database" };
@@ -77,8 +73,8 @@ export function readSetting(db: DatabaseSync, key: SettingKey): Resolved {
   return { value: null, source: "unset" };
 }
 
-export function readString(db: DatabaseSync, key: SettingKey, fallback: string | null = null): string | null {
-  return readSetting(db, key).value ?? fallback;
+export function readString(db: DatabaseSync, key: SettingKey): string | null {
+  return readSetting(db, key).value;
 }
 
 export function readBoolean(db: DatabaseSync, key: SettingKey, fallback: boolean): boolean {
@@ -90,14 +86,9 @@ export function readBoolean(db: DatabaseSync, key: SettingKey, fallback: boolean
 }
 
 export function readPort(db: DatabaseSync, key: SettingKey, fallback: number): number {
-  const raw = readSetting(db, key).value;
-  if (raw === null) return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) return fallback;
-  return parsed;
+  return readInteger(db, key, fallback, 1, 65535);
 }
 
-/** Falls back on anything out of range: a bad stored value must not throw on a per-request path. */
 export function readInteger(
   db: DatabaseSync,
   key: SettingKey,
@@ -143,15 +134,13 @@ export type SmtpSecurity = (typeof SMTP_SECURITIES)[number];
 export const SMTP_AUTHS = ["plain", "login", "none"] as const;
 export type SmtpAuth = (typeof SMTP_AUTHS)[number];
 
-/** The refusal sentence, or `null`. Values are strings only, so a GET answers exactly what was PUT. */
+const DOMAIN = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+[\p{L}\p{N}-]{2,63}$/u;
+
 export function checkSettingValue(key: SettingKey, value: string): string | null {
   if (value.length > 2048) return `${key} is too long`;
-  // Control characters in any of these end up in an SMTP header or a shell-read
-  // environment file. Refused here rather than at each use.
   if (/[\x00-\x1f\x7f]/.test(value)) return `${key} may not contain control characters`;
 
   switch (key) {
-    // 0 must pass (nobody gets a machine until an admin grants one); the String comparison refuses trailing text parseInt accepts.
     case "machines.per_user": {
       const parsed = Number.parseInt(value, 10);
       return Number.isInteger(parsed) &&
@@ -188,21 +177,18 @@ export function checkSettingValue(key: SettingKey, value: string): string | null
       } catch {
         return "mail.public_url must be an absolute URL";
       }
-      // Checked here rather than relied on from `new URL`, which accepts every
-      // scheme. This value becomes the origin of a link in an email.
       return parsed.protocol === "http:" || parsed.protocol === "https:"
         ? null
         : "mail.public_url must be http or https";
     }
-    // Checked here because nothing else checks an address that arrives as a setting; empty passes, and mailConfigured reports a missing mail.from.
     case "mail.from":
     case "mail.reply_to": {
       if (value === "") return null;
       const checked = checkEmailAddress(value);
       return checked.ok ? null : `${key}: ${checked.message}`;
     }
-    // Free text, listed rather than a default arm so a key added to SETTING_KEYS fails to compile here.
     case "registration.email_domains":
+      return parseEmailDomains(value).every((domain) => DOMAIN.test(domain)) ? null : "registration.email_domains takes domains, such as example.com";
     case "mail.from_name":
     case "smtp.host":
     case "smtp.username":
@@ -225,13 +211,10 @@ export interface MailConfig {
   publicUrl: string;
 }
 
-/** 587, not 25: port 25 outbound is blocked by most clouds and hangs rather than refusing. */
 export const DEFAULT_SMTP_PORT = 587;
 
-/** `problems` are sentences for the admin screen; only the missing settings make `configured` false. */
 export function mailConfigured(
   db: DatabaseSync,
-  /** The request's API origin, passed only while this process serves no gate bundle; absent produces no origin warning. */
   apiOriginServingNoGate?: string | null,
 ): { configured: boolean; problems: string[] } {
   const problems: string[] = [];
@@ -241,7 +224,6 @@ export function mailConfigured(
     problems.push("mail.public_url is not set, so links in messages would have nowhere to point");
   }
 
-  // Without this, sendMessage skips AUTH and every message dies at 530; smtp.auth none is how to say a server wants no credential.
   const auth = readEnum<SmtpAuth>(db, "smtp.auth", SMTP_AUTHS, "plain");
   if (auth !== "none") {
     if (!usable(readString(db, "smtp.username"))) {
@@ -250,7 +232,6 @@ export function mailConfigured(
     if (!usable(readString(db, "smtp.password"))) problems.push("smtp.password is not set");
   }
 
-  // A warning, not a refusal: a relay authorising a whole domain may legitimately send as any address in it.
   const username = readString(db, "smtp.username");
   const from = readString(db, "mail.from");
   if (
@@ -266,7 +247,6 @@ export function mailConfigured(
     );
   }
 
-  // A warning, never a refusal: the sentence must not contain the phrase isMissing matches, or it would stop all mail.
   const publicUrl = readString(db, "mail.public_url");
   if (apiOriginServingNoGate !== null && apiOriginServingNoGate !== undefined && publicUrl !== null) {
     let sameOrigin = false;
@@ -291,7 +271,6 @@ function isMissing(problem: string): boolean {
   return problem.includes("is not set");
 }
 
-/** An empty credential is a malformed sign-in, not an absent one; smtp.auth none says a server wants none. */
 function usable(value: string | null): boolean {
   return value !== null && value.trim().length > 0;
 }
@@ -304,7 +283,6 @@ export function mailConfig(db: DatabaseSync): MailConfig | null {
     port: readPort(db, "smtp.port", DEFAULT_SMTP_PORT),
     security,
     auth: readEnum<SmtpAuth>(db, "smtp.auth", SMTP_AUTHS, "plain"),
-    // Same predicate as mailConfigured, so an empty credential becomes null and AUTH is skipped rather than sent malformed.
     username: usable(readString(db, "smtp.username")) ? readString(db, "smtp.username") : null,
     password: usable(readString(db, "smtp.password")) ? readString(db, "smtp.password") : null,
     rejectUnauthorized: readBoolean(db, "smtp.tls_reject_unauthorized", true),

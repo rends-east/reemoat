@@ -1,0 +1,10 @@
+.sc-falling {
+  top: 0;
+  left: 0;
+}
+.sc-made {
+  opacity: 0;
+}
+.sc-falling .sc-busy {
+  position: static;
+}

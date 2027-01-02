@@ -1,0 +1,120 @@
+.sc-t-words {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  white-space: nowrap;
+}
+.sc-t-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 920px;
+  height: 480px;
+}
+.sc-t-strong {
+  font-weight: 600;
+}
+.sc-t-section {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sc-t-faint {
+  color: var(--color-faint);
+  font-size: 12px;
+}
+.sc-t-muted {
+  color: var(--color-muted);
+}
+.sc-t-small {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.sc-t-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.sc-t-head {
+  height: 28px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+.sc-t-group {
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-edge);
+}
+.sc-t-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+.sc-t-end {
+  margin-left: auto;
+}
+.sc-t-rule {
+  box-shadow: inset 0 1px 0 var(--color-edge);
+}
+.sc-t-after {
+  opacity: 0;
+}
+.sc-g-nav {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--color-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.sc-g-on {
+  background: var(--color-fill);
+  color: var(--color-fg);
+  font-weight: 500;
+}
+.sc-g-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-edge);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.sc-g-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+}
+.sc-g-switch {
+  border-radius: 10px;
+  background: var(--color-raised);
+}
+.sc-g-track {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--color-brand);
+  opacity: 0;
+}
+.sc-g-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--color-thumb);
+  box-shadow: var(--shadow-md);
+}
+.sc-g-still > .sc-g-track {
+  opacity: 1;
+}
+.sc-g-still > .sc-g-knob {
+  translate: 14px 0;
+}

@@ -5,18 +5,16 @@ paths:
   - src/enroll.ts
   - packages/control-plane/src/keys.ts
   - scripts/authcheck.ts
+  - src/keyset.ts
 ---
 
 ## Identity
 
 `REEMOAT_AUTH`: `shared_secret` (default, no control plane), `signed`, or `both`. Under
 `signed` the daemon verifies Ed25519 tokens against the key set it enrolled with, replaced
-only by a root-signed statement **announced** on its tunnel dial (`weighAnnouncement`), and
+only by a root-signed statement (`weighAnnouncement`) taken at enrollment, and
 **never asks the control plane anything again**, so an outage there cannot stop a session, a
-daemon start or a verification. Q1.9, Q1.659. The control plane is always on
-the data path (the tunnel the daemon dialled), but the daemon is never *asked*
-anything: no key fetched, no revocation list polled, no token validated over the
-tunnel. Q1.10.
+daemon start or a verification. Q1.9, Q1.659.
 
 ## Invariants
 
@@ -35,10 +33,9 @@ tunnel. Q1.10.
 - **A restart with the same enrollment code makes no network call** (codes are
   single-use).
 - **The daemon makes exactly one control-plane *request*, ever**: enrollment, in
-  `enroll.ts`; its `deviceLock` locks the machine before the first dial (Q1.665). The tunnel is a
-  connection, never asked anything. No code may *read
-  something it needs* from the control plane. A rotation arrives on the dial and is taken
-  or not; absent or refused, the keys held go on verifying.
+  `enroll.ts`. No code may *read
+  something it needs* from the control plane. A rotation reaches a daemon when it enrolls again; absent or
+  refused, the keys held go on verifying.
 - **A key set is replaced whole, by a statement the held root signed, at a higher `v`.**
   With no root held, only a signing key already held may introduce one; a held root is
   replaced by its own signature alone. Each has its own `typ`, so none verifies as a token.
@@ -75,5 +72,10 @@ tunnel. Q1.10.
   never reaches `?token=`. Q1.202.
 - **`enroll` must not swallow an abort while reading the body**: the timeout is cleared
   *after* `response.json()`, and no blanket `.catch(() => null)` on that path. Q1.203.
-- **Redeeming an enrollment code retires the machine's tunnel key** (`issueTunnelKey`),
-  killing any live tunnel; `relaycheck` redeems against its own machine. Q1.204.
+- **Redeeming an enrollment code retires the machine's key to the team server** (`issueTunnelKey`),
+  ending its team link; `identitycheck` redeems against its own machine. Q1.204.
+
+## Easy to undo by accident
+
+- In `enroll.ts` read `response.json()` inside the abort timeout and rethrow aborts: fetch resolves at headers, so a stalled body would hang.
+- `createKeysetTaker` saves a key set before it takes effect; reversed, a restart can verify against keys the store does not hold.

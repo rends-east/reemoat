@@ -1,6 +1,3 @@
-// The side terminal's colours and stylesheet, pure: webcheck reads the table with no DOM (Q3.757).
-
-/** Every colour slot xterm takes, filled from the palette's tokens; both palettes owe each text tone 4.5:1 on `surface`. */
 export const TERMINAL_TOKENS = {
   background: "surface",
   foreground: "fg",
@@ -24,20 +21,21 @@ export const TERMINAL_TOKENS = {
   brightMagenta: "syn-title",
   brightCyan: "syn-number",
   brightWhite: "fg",
+  scrollbarSliderBackground: "bar",
+  scrollbarSliderHoverBackground: "bar-held",
+  scrollbarSliderActiveBackground: "bar-held",
 } as const;
 
 export type TerminalColours = Record<keyof typeof TERMINAL_TOKENS, string>;
 
-/** `read` answers a token's value as the stylesheet resolves it now, so the theme follows the palette switch. */
 export function terminalTheme(read: (token: string) => string): TerminalColours {
   const out = {} as TerminalColours;
   for (const [slot, token] of Object.entries(TERMINAL_TOKENS) as [keyof typeof TERMINAL_TOKENS, string][]) {
-    out[slot] = read(`--color-${token}`).trim();
+    out[slot] = read(`--color-${token}`).trim().replace(/^(\w+)\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/, "$1a($2, $3, $4, $5)");
   }
   return out;
 }
 
-/** xterm's own stylesheet without the mouse changes it declares: no module here changes the mouse (Q3.627). */
 export function withoutCursorRules(css: string): string {
   return css.replace(/\bcursor\s*:[^;}]*;?/g, "");
 }

@@ -13,7 +13,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
     unknownBlocks: [],
   });
   check("a block this daemon does not draw is dropped", clampView({ blocks: [{ type: "canvas" }] }).view.blocks, []);
-  // clamped and substituted are independent flags: an unknown block type is a shape problem, never a size one.
   const invented = clampView({ blocks: [{ type: "canvas" }] });
   check("and dropping one is reported as a shape it does not know", invented.substituted, true);
   check("and never as something that was too large", invented.clamped, false);
@@ -71,7 +70,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
   );
   check("and that is reported too", long.clamped, true);
 
-  // An unknown tone falls to the ordinary one, so a misspelling can never make a destructive control look harmless.
   const toned = clampView({ blocks: [{ type: "notice", text: "hi", tone: "catastrophic" }] });
   check("an unknown tone is the ordinary one", toned.view.blocks[0], { type: "notice", text: "hi", tone: "default" });
 
@@ -85,7 +83,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
     "text",
   );
 
-  // fitView runs in the child, so a view is cut before MAX_PLUGIN_MESSAGE_BYTES would refuse to send it.
   {
     const budget = MAX_PLUGIN_MESSAGE_BYTES - 1024;
     const bytesOf = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
@@ -122,7 +119,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
       "the notice rides the view",
     );
 
-    // The reduction is total (rows, then whole blocks, then the title), so the result always fits the budget.
     const tight = fitView({ blocks: [{ type: "list", rows: rowsOf(PLUGIN_VIEW_LIMITS.rows), empty: "" }] }, 200);
     const kept = tight.view.blocks[0];
     check(
@@ -175,7 +171,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
 
   check("a view that is already fine is not reported as clamped", clampView({ title: "T", blocks: [] }).clamped, false);
 
-  // A substitution must be reported: a form whose fields lost their key renders fine and submits nothing.
   const shipped = clampView({
     blocks: [
       {
@@ -205,7 +200,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
     blocks: [{ type: "form", action: "save", fields: [{ key: "a", label: "A" }] }],
   });
   check("but omitting kind entirely is a default rather than a substitution", plain.substituted, false);
-  // An omitted kind and a null one are both the default: JSON has no undefined, so null is the likelier spelling.
   const nulled = clampView({
     blocks: [{ type: "form", action: "save", fields: [{ key: "a", label: "A", kind: null }] }],
   });
@@ -246,7 +240,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
     ],
     [PLUGIN_REFRESH_MIN_MS, 5_000, PLUGIN_REFRESH_MAX_MS, null, null, null, null],
   );
-  // Clamped silently: a moved refresh interval is invisible and actionable by nobody.
   check("and moving one is not reported as a clamp", clampView({ refreshMs: 10, blocks: [] }).clamped, false);
 
   const opened = clampView({
@@ -284,7 +277,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
     ["danger", null, null],
   );
 
-  // A settings pane draws a narrower vocabulary; each assertion is paired with its control on the screen surface.
   {
     const listBlock = { type: "list", empty: "nothing", rows: [{ id: "a", title: "A" }] };
     const onScreen = clampView({ blocks: [listBlock] }, "screen");
@@ -303,7 +295,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
     check("and names the three block types a pane draws", /text, notice, form/.test(settingsText), true);
     check("and does not offer the two it just refused", /list|columns/.test(settingsText.split(" It draws")[1] ?? ""), false);
     check("and never says anything was too large", /too large/.test(settingsText), false);
-    // notice is a hook-only plugin's whole diagnostic channel, so its danger tone must survive on a settings pane.
     const danger = clampView(
       { blocks: [{ type: "notice", text: "could not rename", tone: "danger" }] },
       "settings",
@@ -314,7 +305,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
       ["danger", "could not rename"],
     );
 
-    // password and number become text on a pane and must be reported: an unmasked box looks like it worked.
     const form = (kind: unknown): unknown => ({
       blocks: [{ type: "form", action: "save", submit: "Save", fields: [{ key: "k", label: "L", kind }] }],
     });
@@ -356,7 +346,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
     const innerText = inner[0]?.type === "notice" ? inner[0].text : "";
     check("a refused field kind names the three that are not", /text, toggle, select/.test(innerText), true);
 
-    // The default surface is the wide one, so an untold caller never silently loses controls.
     check(
       "an untold caller gets the screen's vocabulary",
       clampView({ blocks: [listBlock] }).view.blocks.map((one) => one.type),
@@ -367,7 +356,6 @@ process.stdout.write("\nwhat a plugin returns, and what is forwarded\n");
       fitView({ blocks: [listBlock] }, 64_000, "settings").view.blocks,
       [],
     );
-    // PluginView has no arm for a settings-only type, so the pane's set must be a subset of the screen's.
     check(
       "what a pane draws is a subset of what a screen draws",
       PLUGIN_SETTINGS_BLOCK_TYPES.filter((one) => !PLUGIN_BLOCK_TYPES.some((two) => two === one)),

@@ -1,6 +1,5 @@
-import { isBuiltinAgentId, type AgentAvailability, type SystemInfo } from "../wire";
+import { isBuiltinAgentId } from "../wire";
 
-/** `start_refused` is a measured refusal (`auth_required`) and never means signed out. */
 export type AgentStance =
   | "not_installed"
   | "start_refused"
@@ -9,13 +8,10 @@ export type AgentStance =
   | "signed_out"
   | "unchecked";
 
-/** False for opencode: started bare it runs a model nobody chose. */
 export function startsBare(agent: { id: string }): boolean {
-  // A contributed harness is never a starting point (Q3.522).
   return isBuiltinAgentId(agent.id) ? agent.id !== "opencode" : false;
 }
 
-/** `unchecked` keeps the tile: it is kimi's permanent answer. */
 export function offersTile(stance: AgentStance): boolean {
   switch (stance) {
     case "not_installed":
@@ -30,7 +26,6 @@ export function offersTile(stance: AgentStance): boolean {
 }
 export type TokenBlock = "hidden" | "stored_only" | "editable";
 
-// The program's name, never the model or the package; none may end in "CLI".
 const AGENT_LABEL: Record<string, string> = {
   claude: "Claude Code",
   kimi: "Kimi Code",
@@ -44,23 +39,19 @@ export function agentLabel(id: string): string {
   return AGENT_LABEL[id] ?? id;
 }
 
-/** Mirrors the daemon's `MAX_CONTRIBUTED_NAME_CHARS`; a drawn ceiling, not a filter. */
 export const MAX_HARNESS_NAME_CHARS = 32;
 
 export function boundedName(raw: string | undefined, fallback: string): string {
   if (raw === undefined) return fallback;
   const clean = raw.replace(INVISIBLE, " ").replace(/\s+/g, " ").trim();
   if (clean.length === 0) return fallback;
-  // By character, so a surrogate pair is never split.
   const runes = Array.from(clean);
   return runes.length > MAX_HARNESS_NAME_CHARS ? runes.slice(0, MAX_HARNESS_NAME_CHARS).join("") : clean;
 }
 
-// Includes zero-width characters the whitespace class misses.
 const INVISIBLE =
   /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 
-/** Never the daemon's `displayName`, which names the package. */
 export function harnessName(agent: { id: string; label?: string }): string {
   return AGENT_LABEL[agent.id] ?? boundedName(agent.label, agent.id);
 }
@@ -96,43 +87,6 @@ export function agentBadge(stance: AgentStance): { tone: "plain" | "strong"; tex
   }
 }
 
-/** A system a key alone reaches, while its own CLI is absent: the key leads and that CLI's card follows it (Q3.718). */
-export function keyLeads(
-  system: Pick<SystemInfo, "loginVia" | "routable">,
-  agent: Pick<AgentAvailability, "available"> | undefined,
-): boolean {
-  return system.loginVia !== null && system.routable === true && agent !== undefined && !agent.available;
-}
-
-/**
- * A Sign-ins row: the harness's own probe where a CLI drives the system, so the row and its card cannot disagree.
- * undefined `agent` is a listing that failed or lacks it, which may claim only the key. Q3.689.
- */
-export function systemBadge(
-  system: Pick<SystemInfo, "loginVia" | "keySet" | "routable">,
-  agent: Pick<AgentAvailability, "available" | "loggedIn" | "login" | "lastStartRefusal"> | undefined,
-): { tone: "plain" | "strong"; text: string } | null {
-  const key = { tone: "plain", text: "key saved" } as const;
-  const noKey = { tone: "strong", text: "no key" } as const;
-  if (system.loginVia === null) return system.keySet ? key : noKey;
-  if (agent === undefined) return system.keySet ? key : null;
-  if (keyLeads(system, agent)) return system.keySet ? key : noKey;
-  const stance = agentStance(agent.available, agent.loggedIn, agent.login?.blocked, agent.lastStartRefusal != null);
-  switch (stance) {
-    // The probe ran with the stored key in its environment, so these outrank it.
-    case "not_installed":
-    case "start_refused":
-    case "signed_out":
-      return agentBadge(stance);
-    case "no_login":
-      return system.keySet ? key : noKey;
-    case "signed_in":
-    case "unchecked":
-      return system.keySet ? key : agentBadge(stance);
-  }
-}
-
-/** A stored key is never hidden, in any stance. */
 export function tokenBlockFor(stance: AgentStance, stored: number): TokenBlock {
   if (stance === "not_installed" || stance === "signed_in") return stored > 0 ? "stored_only" : "hidden";
   return "editable";
@@ -162,7 +116,6 @@ export function stanceLine(
   }
   if (stance === "signed_in") return null;
   if (stance === "signed_out") {
-    // Pinned verbatim by `webcheck`.
     return canSignIn
       ? null
       : `${host} can't run ${name}'s own sign-in, so a saved key is the only way in.`;
@@ -176,7 +129,6 @@ export function stanceLine(
     : `${why} ${host} can't run sign-in; paste a key.`;
 }
 
-/** A note only where it says something the name does not: where the key comes from, or that none is needed. */
 export const CREDENTIAL_LABELS: Record<string, { name: string; note: string | null }> = {
   CLAUDE_CODE_OAUTH_TOKEN: { name: "Claude subscription token", note: "From the machine, not a website." },
   ANTHROPIC_API_KEY: { name: "Anthropic API key", note: null },
@@ -195,7 +147,6 @@ export function credentialLabel(envName: string): { name: string; note: string |
   return { name: words.charAt(0).toUpperCase() + words.slice(1), note: null };
 }
 
-/** Measured caveats only (Q2.200). */
 export function credentialCaveat(id: string, canSignIn: boolean): string | null {
   if (id === "codex") {
     return canSignIn
@@ -206,12 +157,10 @@ export function credentialCaveat(id: string, canSignIn: boolean): string | null 
 }
 
 export function multiSlotLine(agent: { id: string; label?: string }, slots: number): string | null {
-  // Unused; kept in the signature for both callers.
   void agent;
   return slots > 1 ? "Either one is enough." : null;
 }
 
-/** `routed`: the card follows a system's key box, where a routed session spends this key with no CLI (Q3.718). */
 export function storedChip(agent: { id: string; label?: string }, stance: AgentStance, routed = false): string {
   const name = harnessName(agent);
   if (stance === "signed_out") return `saved — ${name} still isn't signed in`;
@@ -220,8 +169,7 @@ export function storedChip(agent: { id: string; label?: string }, stance: AgentS
   return "saved";
 }
 
-export function signOutSentence(id: string, stored: number): string {
-  const name = agentLabel(id);
+export function signOutSentence(id: string, stored: number, name = agentLabel(id)): string {
   return stored > 0
     ? `${name} can't be signed out from here. Remove the key below.`
     : `${name} can't be signed out from here. Clear it on the machine itself.`;
@@ -239,9 +187,6 @@ export function dividerWord(
   return signInAbove ? "or" : "or paste a key";
 }
 
-export const STALE_READ = "Machine status may be out of date.";
-
-/** Named by the daemon, never guessed. */
 export function osName(os: string | undefined): string {
   switch (os) {
     case "darwin":

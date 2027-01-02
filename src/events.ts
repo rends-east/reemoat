@@ -1,3 +1,5 @@
+import type { TeamModelUse } from "@reemoat/protocol";
+import type { Totals } from "./spend.js";
 import type {
   PermissionOptionKind,
   PlanEntry,
@@ -10,7 +12,6 @@ import type { AgentId } from "./acp/agents.js";
 import type { BackgroundTask } from "./acp/asynctasks.js";
 import { describeError } from "./http.js";
 
-/** Every agent collapses into this union. Optional data is T | null, never ?:, so every event serializes to a stable shape. */
 export type SessionEvent =
   | SessionStartedEvent
   | AgentConfigEvent
@@ -32,8 +33,6 @@ export type SessionEvent =
   | ContextClearedEvent
   | FileSentEvent
   | TasksProposedEvent
-  | BoardProposedEvent
-  | BoardAppliedEvent
   | OtherUpdateEvent
   | CommandRunEvent
   | CommandExitEvent
@@ -56,7 +55,6 @@ export interface ElicitationOption {
   description: string | null;
 }
 
-/** `pattern` is deliberately dropped: an agent-chosen regex is a ReDoS hazard. */
 export interface ElicitationField {
   key: string;
   kind: "string" | "number" | "integer" | "boolean" | "multi_select";
@@ -68,7 +66,6 @@ export interface ElicitationField {
   max: number | null;
   format: "email" | "uri" | "date" | "date-time" | null;
   default: string | number | boolean | string[] | null;
-  /** Read only from a declared `_meta`, never from the key's shape (Q6.54). */
   alternativeTo: string | null;
 }
 
@@ -95,11 +92,9 @@ export interface AgentConfigChoice {
   name: string;
   description: string | null;
   group: string | null;
-  /** The model id an alias row stands for, where the agent says. */
   resolved?: string;
 }
 
-/** `category` is the only portable meaning (ids differ per agent); an unknown or absent one must still render. */
 export interface AgentConfigOption {
   id: string;
   name: string;
@@ -109,7 +104,6 @@ export interface AgentConfigOption {
   value: string | boolean;
   choices: AgentConfigChoice[];
   truncated?: boolean;
-  /** While `default` is selected, the choice it resolves to now; claude's effort alone says (Q6.121). */
   resolvedDefault?: string;
 }
 
@@ -118,7 +112,6 @@ export interface AgentModes {
   available: { id: string; name: string; description: string | null }[];
 }
 
-/** Always complete, never a delta; render from this, not from what was last asked for. */
 export interface AgentConfigEvent {
   type: "agent_config";
   modes: AgentModes | null;
@@ -127,10 +120,8 @@ export interface AgentConfigEvent {
 
 export type AgentConfig = Omit<AgentConfigEvent, "type">;
 
-/** Snapshot-only: never logged, never merged with TurnEndEvent's usage. */
 export interface ContextUsage {
   used: number;
-  /** How large the window is, or 0 when the agent did not say. */
   size: number;
   cost: { amount: number; currency: string } | null;
 }
@@ -141,7 +132,6 @@ export interface AgentCommand {
   hint: string | null;
 }
 
-/** Replaced whole, never merged; deliberately not part of AgentConfig. */
 export interface AgentCommands {
   commands: AgentCommand[];
   dropped: number;
@@ -152,11 +142,9 @@ export interface TextEvent {
   role: "agent" | "user";
   thought: boolean;
   text: string;
-  /** Once a connection has used message ids, a chunk without one gets a `~`-prefixed id of its own (Q3.604). */
   messageId: string | null;
 }
 
-/** A person ran a shell block from an agent's message (Q2.287); never sent to the agent, never a transcript row. */
 export interface CommandRunEvent {
   type: "command_run";
   runId: string;
@@ -165,7 +153,6 @@ export interface CommandRunEvent {
   by: { subject: string; deviceId: string | null };
 }
 
-/** Absent after a `command_run` means the daemon went away first: nothing is written at boot. */
 export interface CommandExitEvent {
   type: "command_exit";
   runId: string;
@@ -183,9 +170,7 @@ export interface ToolCallEvent {
   locations: FileLocation[];
   rawInput: unknown;
   parentToolCallId: string | null;
-  /** Read from the call only, never merged from an update. */
   subagent: boolean;
-  /** Written only when true: the last step of the delegation it is parented to, by that tool's own contract (Q6.119). */
   endsDelegation?: boolean;
 }
 
@@ -198,9 +183,7 @@ export interface ToolCallUpdateEvent {
   rawInput: unknown;
   images: StoredFileRef[] | null;
   content: string[] | null;
-  /** Null means this update did not say, never top level: take lineage first-non-null. */
   parentToolCallId: string | null;
-  /** Set only by claude: with `asyncTasks` declared (Q3.592), or by a call answering `async_launched` (Q6.119). */
   backgrounded: boolean;
 }
 
@@ -213,7 +196,6 @@ export interface FileChangeEvent {
   toolCallId: string | null;
 }
 
-/** Parked for a client when `permissionId` is set; otherwise a bare Session answered inline in `decision`. */
 export interface PermissionRequestEvent {
   type: "permission_request";
   permissionId: string | null;
@@ -223,7 +205,6 @@ export interface PermissionRequestEvent {
   decision: string | null;
 }
 
-/** turn_ended, pump_failed and no_turn are no longer written (Q2.232) and stay because stored logs hold them. */
 export type AnswerResolvedBy =
   | "client"
   | "agent_withdrew"
@@ -257,7 +238,6 @@ export interface ElicitationResolvedEvent {
   toolCallId: string | null;
   message: string;
   action: "accept" | "decline" | "cancel";
-  /** Rendered labels, never wire values; null for decline and cancel. */
   answers: ElicitationAnswer[] | null;
   by: AnswerResolvedBy;
 }
@@ -267,7 +247,6 @@ export interface PlanEvent {
   entries: PlanEntry[];
 }
 
-/** No path or URL, since the log outlives the disk: clients rebuild it from (sessionId, uploadId). */
 export interface StoredFileRef {
   uploadId: string;
   name: string;
@@ -279,13 +258,10 @@ export interface PromptAttachmentRef extends StoredFileRef {
   inlined: boolean;
 }
 
-/** Another session's message, as this daemon verified it; every field is ours, none is the sender's say-so except name. */
 export interface PeerOrigin {
-  /** Both start or join a turn: message is what another agent wrote, notice is this daemon saying what became of one. */
   kind: "message" | "notice";
   name: string;
   ref: string;
-  /** null is this machine. */
   machineId: string | null;
   machineLabel: string | null;
   harness: string;
@@ -293,7 +269,6 @@ export interface PeerOrigin {
   hops: number;
 }
 
-/** A session a person's `@name` named, as the note beside the message resolved it (Q2.246). */
 export interface PromptMention {
   name: string;
   ref: string;
@@ -301,23 +276,16 @@ export interface PromptMention {
 
 export interface PromptEvent {
   type: "prompt";
-  /** Exactly the text block the agent received, envelope included, so a client that ignores from still shows who wrote it; files and the mention note are blocks of their own. */
   text: string;
   attachments: PromptAttachmentRef[] | null;
-  /** null for a person's message. */
   from: PeerOrigin | null;
-  /** Present only on a person's message whose note named somebody. */
   mentions?: PromptMention[];
-  /** Present only on an ask_question answer sent as a message: the elicitation whose resolution already draws it (Q2.251). */
   answers?: string;
-  /** Present only on a run's output, sent by the daemon when the command ended: the run it reports (Q2.289). */
   run?: string;
 }
 
-/** A queued message handed to the agent, written where its turn starts; its `prompt` event stays where it was accepted (Q2.285). */
 export interface PromptDeliveredEvent {
   type: "prompt_delivered";
-  /** The `prompt` events delivered as this turn: several only where consecutive peer messages go as one. */
   seqs: number[];
 }
 
@@ -332,83 +300,49 @@ export interface WorkspaceEvent {
   warnings: { code: string; message: string }[];
 }
 
-/** Narrative only: the snapshot is authoritative. */
 export interface StatusEvent {
   type: "status";
   status: SessionStatus;
   exit: SessionExit | null;
 }
 
-/** ACP's reasons plus this daemon's `agent_error` and `abandoned` (Q2.103, Q2.218). */
 export type TurnStopReason = StopReason | "agent_error" | "abandoned";
 
 export interface TurnEndEvent {
   type: "turn_end";
   stopReason: TurnStopReason;
   usage: Usage | null;
+  models?: TeamModelUse[];
 }
 
 export interface ContextClearedEvent {
   type: "context_cleared";
   agentSessionId: string;
   previousAgentSessionId: string;
-  /** What was typed: `/clear` or a harness's alias. Absent before Q2.284, when it could only be `/clear`. */
   command?: string;
 }
 
-/** A file the agent handed its person through send_file; `toolCallId` is the harness's own call when this daemon could tell (Q2.252). */
 export interface FileSentEvent {
   type: "file_sent";
   file: StoredFileRef;
   toolCallId: string | null;
 }
 
-/** One task an agent proposes through propose_tasks; `id` is what the task it becomes is keyed on (Q2.259). */
 export interface TaskProposal {
   id: string;
-  /** null is the machine this log is on. */
   machineId: string | null;
   machine: string | null;
   project: string;
-  /** The agent named, or the one the role named runs; null leaves it to the column the task goes in. */
   agent: string | null;
   title: string;
   brief: string;
-  /** The board column it goes in; absent or null is the intake (Q2.268). */
   column?: string | null;
   role?: string | null;
 }
 
-/** Proposals shown to the session's own person; nothing is created until they press. */
 export interface TasksProposedEvent {
   type: "tasks_proposed";
   proposals: TaskProposal[];
-}
-
-/** A board an agent wrote for its person: nothing changes until they press Apply on the card (Q2.268). */
-export interface BoardProposedEvent {
-  type: "board_proposed";
-  id: string;
-  /** The YAML as the agent wrote it; parseBoard took it. */
-  text: string;
-  /** The revision and hash it was written against: the card draws its diff from that board, and Apply sends that revision. */
-  revision: number;
-  hash: string;
-  /** What the agent says it changes, one paragraph. */
-  why: string;
-}
-
-/** A board the config agent applied itself, with the one it replaced for the card's Undo (Q2.270). */
-export interface BoardAppliedEvent {
-  type: "board_applied";
-  id: string;
-  text: string;
-  revision: number;
-  hash: string;
-  previousRevision: number;
-  /** null where the two would not fit one event: the card then offers no Undo. */
-  previousText: string | null;
-  why: string;
 }
 
 export interface AgentLogEvent {
@@ -416,7 +350,6 @@ export interface AgentLogEvent {
   line: string;
 }
 
-/** A `session/update` variant with no event of its own, kept raw so nothing the agent says disappears. */
 export interface OtherUpdateEvent {
   type: "other";
   sessionUpdate: string;
@@ -429,7 +362,6 @@ export interface ErrorEvent {
   data: unknown;
 }
 
-/** Derived, never stored. `blocked` outranks `running`. */
 export type SessionStatus =
   | "starting"
   | "idle"
@@ -439,7 +371,6 @@ export type SessionStatus =
   | "exited"
   | "failed"
   | "interrupted"
-  // Released for idleness, never drawn as a warning or as exited.
   | "parked";
 
 export type ExitReason =
@@ -448,39 +379,31 @@ export type ExitReason =
   | "start_failed"
   | "start_timeout"
   | "daemon_shutdown"
-  // Never written: kept only because rows already on disk may carry it.
   | "agent_kill_failed"
   | "daemon_restarted"
   | "config_changed"
-  // Not in DAEMON_EXIT_REASONS: only signing in again resumes it.
   | "agent_signed_out"
-  // Not in DAEMON_EXIT_REASONS (no boot resume), but {@link keepsItsConversation} keeps it from the prune.
   | "parked";
 
-/** Exits meaning the daemon went away rather than anybody deciding. */
 export const DAEMON_EXIT_REASONS = ["daemon_restarted", "daemon_shutdown", "config_changed"] as const;
 
-/** A closed list; daemon config otherwise stays env-only (Q2.225). */
-export type MachineSettingKey = "idleReleaseMinutes" | "runCommands";
+export type MachineSettingKey = "idleReleaseMinutes" | "runCommands" | "runsAtOnce";
+
+export const DEFAULT_RUNS_AT_ONCE = 4;
+export const MAX_RUNS_AT_ONCE = 50;
 
 const MACHINE_SETTING_MEMBERS: Record<MachineSettingKey, true> = {
   idleReleaseMinutes: true,
   runCommands: true,
+  runsAtOnce: true,
 };
-
-export const MACHINE_SETTING_KEYS = Object.keys(MACHINE_SETTING_MEMBERS) as MachineSettingKey[];
 
 export function isMachineSettingKey(value: unknown): value is MachineSettingKey {
   return typeof value === "string" && Object.hasOwn(MACHINE_SETTING_MEMBERS, value);
 }
 
-/**
- * Beside the settings in machine_settings, and written only by PUT /peers/links: PATCH /settings never names them (Q1.654).
- * `machineName` is what its owner calls this machine, which a board's `on` names it by (Q2.274).
- */
 export type PeerPolicyKey = "peerMessagesPolicy" | "machineName";
 
-/** Judged by `data.errorKind` only, never the message; never throws. */
 export function isAuthFailure(event: { type: string; data?: unknown }): boolean {
   if (event.type !== "error") return false;
   const outer = event.data;
@@ -495,7 +418,6 @@ export function endedWithDaemon(exit: { reason: ExitReason } | null | undefined)
   return (DAEMON_EXIT_REASONS as readonly ExitReason[]).includes(exit.reason);
 }
 
-/** Ended still holding its conversation, so the prune must keep it (Q2.222). */
 export function keepsItsConversation(
   exit: { reason: ExitReason } | null | undefined,
 ): boolean {
@@ -503,7 +425,6 @@ export function keepsItsConversation(
   return endedWithDaemon(exit) || exit.reason === "parked";
 }
 
-/** Exhaustive both ways, so an unknown reason from a newer build is never acted on. */
 export const EXIT_REASON_MEMBERS: Record<ExitReason, true> = {
   stopped: true,
   agent_exited: true,
@@ -527,12 +448,10 @@ export type ResumeGiveUp =
   | "forgotten"
   | "attempts_exhausted";
 
-/** An unknown value reads as not given up. */
 export function isPersistedGiveUp(value: unknown): value is ResumeGiveUp {
   return value === "forgotten";
 }
 
-/** A host pid or a container process group; confusing them sends SIGKILL to a stranger. */
 export type AgentHandle =
   | { kind: "local"; pid: number }
   | {
@@ -557,7 +476,6 @@ export interface SessionWorkspace {
   root: string;
   requestedCwd: string;
   git: {
-    /** The main worktree — where `worktree add`/`remove`/`prune` must run. */
     repoRoot: string;
     commonDir: string;
     branch: string | null;
@@ -566,7 +484,6 @@ export interface SessionWorkspace {
   } | null;
   plainReason: PlainReason | null;
   createdAt: number;
-  /** A chat with no folder: `root` was made for it under `/tmp`, and comes back empty when tmp is cleared (Q2.283). */
   scratch?: boolean;
 }
 
@@ -578,7 +495,6 @@ export interface StoredEvent {
 
 export interface EventStoreStats {
   firstSeq: number;
-  /** Highest seq ever assigned. Survives eviction — it is the resume cursor. */
   lastSeq: number;
   count: number;
   dropped: number;
@@ -590,7 +506,6 @@ export function oldestAvailable(stats: { firstSeq: number; lastSeq: number; coun
 }
 
 export interface EventStore {
-  /** MUST NOT throw: it runs in the agent's event path. */
   append(sessionId: string, event: SessionEvent): StoredEvent;
   read(sessionId: string, since: number, limit: number, maxBytes: number): StoredEvent[];
   stats(sessionId: string): EventStoreStats;
@@ -612,54 +527,37 @@ export interface PersistedSession {
   askSalt: string;
   ultracode: boolean | null;
   customAgent: string | null;
-  // A plain string, since a newer build may write other values; read through isPersistedGiveUp.
   resumeGaveUp: string | null;
-  // Monotonic floors, so a pruned session never reuses a seq a client has seen.
   lastSeq: number;
   dropped: number;
   title: string | null;
-  /** null only on a row an older build wrote; restore() backfills it. */
   nickname: string | null;
   pinned: boolean;
   rank: number | null;
   peerMessagesOff: boolean;
   agentState: AgentStateMemory | null;
-  /** Absent on a row an older build wrote, and on a test's hand-made one. */
   openQuestion?: OpenQuestionRow | null;
-  /** A plain string, since a newer build may write other values; read through isSessionPurpose. */
-  purpose?: string | null;
-  /** Absent, like the two above, on a row from before it. */
+  teamRun?: boolean;
+  teamChat?: boolean;
+  teamDoc?: boolean;
+  teamBuilder?: boolean;
   queued?: QueuedRow | null;
+  totals?: Totals | null;
   answeredSends?: readonly AnsweredSend[];
 }
 
-/**
- * What waits for the agent, by reference: each message's words and files are its `prompt` event's (Q2.291).
- * `turn` is the turn counter it was written under. An older build runs turns and leaves this alone, so another number means it is spent.
- */
 export interface QueuedRow {
   turn: number;
   entries: { seq: number; at: number; note: string | null; peer: boolean }[];
 }
 
-/** A send its client named, and what it was answered, less the snapshot (Q5.123). */
 export interface AnsweredSend {
   key: string;
   answer: Record<string, unknown>;
 }
 
-/** What a session is for when it is not an ordinary conversation: the board's config agent, current or replaced (Q2.270). */
-export const SESSION_PURPOSES = ["board", "board_retired"] as const;
-export type SessionPurpose = (typeof SESSION_PURPOSES)[number];
-
-export function isSessionPurpose(value: unknown): value is SessionPurpose {
-  return typeof value === "string" && (SESSION_PURPOSES as readonly string[]).includes(value);
-}
-
-/** An ask_question still waiting for its person, kept on the row so a restart draws the card again (Q2.250). */
 export interface OpenQuestionRow {
   elicitationId: string;
-  /** The agent's ask_question call, which the transcript folds into the card; absent when none was seen. */
   toolCallId?: string;
   title: string | null;
   questions: { id: string; prompt: string; options: { id: string; label: string }[]; allowMultiple: boolean }[];
@@ -667,15 +565,12 @@ export interface OpenQuestionRow {
 }
 
 export interface AgentStateMemory {
-  /** The raw `agentConfigState`, never the composed `snapshot().agentConfig`. */
   config: AgentConfig;
   commands: AgentCommands;
-  /** Finished background rows; absent on a blob an older build wrote (Q2.234). */
   tasks?: BackgroundTask[];
 }
 
 export interface SessionStore {
-  /** Idempotent upsert; MUST NOT throw. */
   put(row: PersistedSession): void;
   list(): PersistedSession[];
   remove(id: string): void;
@@ -720,7 +615,6 @@ export class MemoryEventStore implements EventStore {
   append(sessionId: string, event: SessionEvent): StoredEvent {
     const state = this.stateFor(sessionId);
 
-    // Truncated before the seq is assigned, so the logged record is the one every byte count describes.
     let payload: SessionEvent;
     let bytes: number;
     try {
@@ -754,7 +648,6 @@ export class MemoryEventStore implements EventStore {
     let bytes = 0;
     while (index < state.events.length && out.length < limit) {
       const retained = state.events[index]!;
-      // Always yield at least one event, or an oversized record wedges the reader.
       if (out.length > 0 && bytes + retained.bytes > maxBytes) break;
       out.push(retained.stored);
       bytes += retained.bytes;
@@ -808,16 +701,13 @@ export class MemoryEventStore implements EventStore {
 export type EventListener = (stored: StoredEvent) => void;
 export type ListenerErrorHandler = (listener: EventListener, error: unknown) => void;
 
-/**
- * An agent sends its words a few characters at a time, and each was a row of its own: 793 000 of them on one machine, 116 000 at this
- * window. The client draws text about 250 ms behind its arrival, so nothing on screen waits for it (Q2.295, Q3.766).
- */
 export const TEXT_JOIN_MS = 150;
 const MAX_JOINED_TEXT_CHARS = 16 * 1024;
 
 export class SessionLog {
   private readonly listeners = new Set<EventListener>();
   private held: { event: TextEvent; timer: NodeJS.Timeout } | null = null;
+  redact: ((event: SessionEvent) => SessionEvent) | null = null;
 
   constructor(
     readonly sessionId: string,
@@ -825,7 +715,6 @@ export class SessionLog {
     private readonly onListenerError?: ListenerErrorHandler,
   ) {}
 
-  /** The agent's words, joined to those just before them; whatever else is written, or read, writes them first. */
   appendText(event: TextEvent): void {
     const last = this.held?.event;
     if (last === undefined || last.role !== event.role || last.thought !== event.thought || last.messageId !== event.messageId) {
@@ -852,9 +741,8 @@ export class SessionLog {
     return this.write(event);
   }
 
-  /** Synchronous, so seq order is delivery order; a throwing listener is evicted without skipping the others. */
   private write(event: SessionEvent): StoredEvent {
-    const stored = this.store.append(this.sessionId, event);
+    const stored = this.store.append(this.sessionId, this.redact === null ? event : this.redact(event));
     for (const listener of [...this.listeners]) {
       try {
         listener(stored);
@@ -878,7 +766,6 @@ export class SessionLog {
     return this.store.read(this.sessionId, since, limit, maxBytes);
   }
 
-  /** Of what is written: every snapshot asks, and flushing here would undo the joining. */
   stats(): EventStoreStats {
     return this.store.stats(this.sessionId);
   }
@@ -936,7 +823,6 @@ export function jsonSize(value: unknown): number {
   try {
     size = JSON.stringify(value)?.length ?? 0;
   } catch {
-    // Unserializable: assume the worst rather than 0, or the bound it feeds is fiction.
     size = 4_096;
   }
   if (typeof value === "object") SIZES.set(value as object, size);
@@ -953,7 +839,6 @@ export function jsonBytes(value: unknown): number {
   try {
     size = Buffer.byteLength(JSON.stringify(value) ?? "", "utf8");
   } catch {
-    // Worst case rather than 0: this feeds a refusal.
     size = 4_096;
   }
   if (typeof value === "object") BYTES.set(value as object, size);
@@ -987,7 +872,6 @@ export function estimateBytes(event: SessionEvent): number {
     case "text":
       return 64 + event.text.length + (event.messageId?.length ?? 0);
     case "prompt":
-      // ?? null: events logged before from existed are read back without it.
       return (
         64 +
         event.text.length +
@@ -1003,10 +887,6 @@ export function estimateBytes(event: SessionEvent): number {
       return 64 + refBytes([event.file]) + (event.toolCallId?.length ?? 0);
     case "tasks_proposed":
       return 64 + proposalBytes(event.proposals);
-    case "board_proposed":
-      return 128 + event.id.length + event.text.length + event.hash.length + event.why.length;
-    case "board_applied":
-      return 160 + event.id.length + event.text.length + event.hash.length + (event.previousText?.length ?? 0) + event.why.length;
     case "file_change":
       return 128 + event.path.length + event.newText.length + (event.oldText?.length ?? 0);
     case "tool_call":
@@ -1039,7 +919,6 @@ export function estimateBytes(event: SessionEvent): number {
       return 256 + event.title.length + optionBytes(event.options);
     case "permission_resolved":
       return 256 + event.title.length;
-    // No `default` arm here or in `truncateEvent`: a new event type must be accounted for in both to compile.
     case "elicitation_request":
       return 256 + event.message.length;
     case "elicitation_resolved":
@@ -1088,9 +967,10 @@ export function estimateBytes(event: SessionEvent): number {
     case "turn_end":
       return 192;
   }
+  const unnamed: never = event;
+  return 64 + jsonSize(unnamed);
 }
 
-/** The Buffer round trip copies out of V8's sliced string so the parent is freed; never simplify it to a bare slice. */
 export function clip(value: string, budget: number): string {
   if (value.length <= budget) return value;
   let kept = Math.max(budget - TRUNCATION_NOTE_BYTES, 0);
@@ -1121,7 +1001,6 @@ export function truncateEvent(event: SessionEvent, maxBytes: number): SessionEve
     }
     case "agent_log":
       return { ...event, line: clip(event.line, maxBytes) };
-    // Never cut: a truncated question or answer is a wrong one, and both are bounded upstream.
     case "elicitation_request":
     case "elicitation_resolved":
       return event;
@@ -1184,21 +1063,13 @@ export function truncateEvent(event: SessionEvent, maxBytes: number): SessionEve
                 available: event.modes.available.map((mode) => ({ ...mode, description: null })),
               },
       };
-    // Ingest refuses title and options as one 8 KiB weighing (it replaced MAX_PERMISSION_TITLE_CHARS); `optionId` round-trips, so is never cut.
     case "permission_request":
     case "permission_resolved":
       return { ...event, title: clip(event.title, maxBytes) };
     case "context_cleared":
-    // A ref is bounded where it is made (200 bytes of name), and a clipped one names no file.
     case "file_sent":
-    // Bounded where it is made (propose_tasks refuses past its own limits): a clipped proposal would start the wrong work.
     case "tasks_proposed":
-    // Bounded where it is made (a board is at most 64 KiB, the reason a few hundred characters): a clipped board would be another.
-    case "board_proposed":
-    case "board_applied":
-    // At most MAX_QUEUED_PROMPTS seqs.
     case "prompt_delivered":
-    // Bounded where they are made, the command at 16 KiB and the tail at 64 KiB (Q2.287); a clipped command is another one.
     case "command_run":
     case "command_exit":
     case "session_started":
@@ -1206,6 +1077,7 @@ export function truncateEvent(event: SessionEvent, maxBytes: number): SessionEve
     case "turn_end":
       return event;
   }
+  return event satisfies never;
 }
 
 function cutLocations(locations: readonly FileLocation[]): FileLocation[] {

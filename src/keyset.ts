@@ -1,4 +1,4 @@
-import { MAX_KEYSET_ENDORSEMENTS, MAX_ROOT_HANDOVERS } from "./relay/protocol.js";
+import { MAX_KEYSET_ENDORSEMENTS, MAX_ROOT_HANDOVERS } from "./token.js";
 import {
   KEYSET_TYP,
   ROOT_TYP,
@@ -10,9 +10,6 @@ import {
   type DecodedToken,
 } from "./token.js";
 
-// What a relay announced on a dial, weighed against what this machine already trusts. The weighing is pure: no clock, no store, no network.
-// Nothing here is asked for: an announcement that is absent or refused changes nothing, and verification goes on with the keys held.
-
 export interface TrustedKey {
   kid: string;
   jwk: unknown;
@@ -21,7 +18,6 @@ export interface TrustedKey {
 export interface KeysetHeld {
   issuer: string;
   keys: readonly TrustedKey[];
-  /** `null` until a held signing key introduces one, or enrollment hands one over. */
   root: TrustedKey | null;
   keysetVersion: number | null;
 }
@@ -42,11 +38,9 @@ export type StatementRefusal =
   | "no_usable_keys";
 
 export interface KeysetOutcome {
-  /** What to hold from now on; `held` itself when nothing moved. */
   next: KeysetHeld;
   rootChanged: boolean;
   keysChanged: boolean;
-  /** Why the statement was not taken, or `null` when it was. */
   refused: StatementRefusal | null;
 }
 
@@ -63,7 +57,6 @@ export function weighAnnouncement(held: KeysetHeld, announced: KeysetAnnouncemen
   }
 
   let root = held.root;
-  // Only a signing key already held may introduce a root, and only where none is held: a held root is replaced by its own signature alone.
   if (root === null) {
     for (const endorsement of endorsements) {
       const signer = held.keys.find((key) => key.kid === endorsement.signer);
@@ -75,7 +68,6 @@ export function weighAnnouncement(held: KeysetHeld, announced: KeysetAnnouncemen
     }
   }
   if (root !== null) {
-    // Each root is passed through once: two handovers naming each other are not followed in a circle.
     const passed = new Set<string>([root.kid]);
     for (let hop = 0; hop < MAX_ROOT_HANDOVERS; hop += 1) {
       const from: TrustedKey = root;
@@ -128,66 +120,4 @@ function endorsedRoot(endorsement: Endorsement, signer: TrustedKey, issuer: stri
   const payload = parseRootEndorsement(endorsement.decoded.payloadJson);
   if (payload === null || payload.iss !== issuer) return null;
   return payload.root;
-}
-
-/** The identity fields a statement moves; whatever else the stored row carries rides along untouched. */
-export interface StoredKeyset {
-  issuer: string;
-  keys: TrustedKey[];
-  root: TrustedKey | null;
-  keysetVersion: number | null;
-}
-
-export interface KeysetTakerOptions<T extends StoredKeyset> {
-  held: T;
-  store: { save(identity: T): void };
-  verifier: { replaceKeys(keys: readonly TrustedKey[]): boolean };
-  /** Once per reason until a set is taken: every redial would say it again. Never for `absent` or `not_newer`. */
-  onRefused?: (reason: StatementRefusal) => void;
-  onRootChanged?: (root: TrustedKey | null) => void;
-  onKeysTaken?: (held: T) => void;
-  /** Once until a save lands. */
-  onSaveFailed?: (error: unknown) => void;
-}
-
-export interface KeysetTaker<T extends StoredKeyset> {
-  held(): T;
-  keysetVersion(): number | null;
-  /** Throws when what it weighed could not be stored: nothing was taken, and the caller may offer it again. */
-  onKeyset(announced: KeysetAnnouncement): void;
-}
-
-/** Saved before it takes effect, so a restart never verifies against a key set the store does not hold. */
-export function createKeysetTaker<T extends StoredKeyset>(options: KeysetTakerOptions<T>): KeysetTaker<T> {
-  let held = options.held;
-  let lastRefusal: StatementRefusal | null = null;
-  let saveFailing = false;
-  return {
-    held: () => held,
-    keysetVersion: () => held.keysetVersion,
-    onKeyset(announced) {
-      const outcome = weighAnnouncement(held, announced);
-      if (outcome.refused !== null && outcome.refused !== "absent" && outcome.refused !== "not_newer") {
-        if (lastRefusal !== outcome.refused) options.onRefused?.(outcome.refused);
-        lastRefusal = outcome.refused;
-      }
-      if (outcome.next === held) return;
-      const next: T = { ...held, keys: [...outcome.next.keys], root: outcome.next.root, keysetVersion: outcome.next.keysetVersion };
-      try {
-        options.store.save(next);
-      } catch (error) {
-        if (!saveFailing) options.onSaveFailed?.(error);
-        saveFailing = true;
-        throw error;
-      }
-      saveFailing = false;
-      held = next;
-      if (outcome.rootChanged) options.onRootChanged?.(next.root);
-      if (outcome.keysChanged) {
-        options.verifier.replaceKeys(next.keys);
-        lastRefusal = null;
-        options.onKeysTaken?.(next);
-      }
-    },
-  };
 }

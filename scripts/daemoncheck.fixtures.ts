@@ -33,10 +33,8 @@ export function memoryUploadIndex(): UploadIndex {
   };
 }
 
-/** Keyed on the (pluginId, key) pair like the real store, so a cross-plugin leak stays observable. */
 export function memoryPluginData(): PluginDataStore {
   const data = new Map<string, string>();
-  /** `pluginId` and `key` are two fields, never one string somebody could forge. */
   const at = (id: string, key: string): string => `${id}\u0000${key}`;
   const keysOf = (id: string, prefix: string): string[] =>
     [...data.keys()]
@@ -50,7 +48,6 @@ export function memoryPluginData(): PluginDataStore {
   return {
     get: (id, key) => (data.has(at(id, key)) ? JSON.parse(data.get(at(id, key)) as string) : null),
     set: (id, key, value) => {
-      // Charges the shared bound through checkPluginWrite, so quota refusals hold against both stores.
       const held = keysOf(id, "");
       checkPluginWrite(key, value, {
         keys: held.length,
@@ -60,7 +57,6 @@ export function memoryPluginData(): PluginDataStore {
       data.set(at(id, key), value);
     },
     delete: (id, key) => void data.delete(at(id, key)),
-    // Sorted to match the SQLite store's key ordering.
     keys: (id, prefix) => keysOf(id, prefix).sort(),
     entries: (id, prefix, after, maxBytes) => {
       const out: { key: string; value: unknown }[] = [];
@@ -68,7 +64,6 @@ export function memoryPluginData(): PluginDataStore {
       for (const key of keysOf(id, prefix).sort()) {
         if (key <= after) continue;
         const text = data.get(at(id, key)) as string;
-        // Charged in answer bytes like SQLite, minus its per-pair scaffolding, which is why paging fixtures use coarse rows.
         bytes += Buffer.byteLength(text, "utf8") + Buffer.byteLength(JSON.stringify(key), "utf8");
         if (out.length > 0 && bytes > maxBytes) return { entries: out, more: true };
         out.push({ key, value: JSON.parse(text) });
@@ -81,20 +76,15 @@ export function memoryPluginData(): PluginDataStore {
   };
 }
 
-// Realpathed: on macOS /var is a symlink to /private/var, and resolveCwd resolves before it compares.
 export const sandbox = realpathSync(tmp("daemoncheck-"));
 export const users = join(sandbox, "users");
-// The pair that a bare `startsWith` gets wrong: one id is a prefix of another.
 export const uAb = join(users, "u_ab");
 export const uAbcd = join(users, "u_abcd");
 mkdirSync(join(uAb, "proj"), { recursive: true });
 mkdirSync(join(uAbcd, "proj"), { recursive: true });
 
-// A symlink planted inside one's own tree, pointing out of it. Textually the
-// path is inside the root; it resolves somewhere else entirely.
 export const escape = join(uAb, "escape");
 symlinkSync(uAbcd, escape);
-/** A plain file, for the one refusal that is about shape rather than location. */
 export const aFile = join(uAb, "notes.txt");
 writeFileSync(aFile, "hello\n");
 
@@ -105,7 +95,6 @@ const identity = {
   issuer: "reemoat-cp",
   keys: [{ kid, jwk: publicKeyToJwk(publicKey) }],
 };
-// The real clock: the app reads its own, so a frozen iat would make every token not-yet-valid.
 export const now = Date.now();
 const iat = Math.floor(now / 1000);
 
@@ -124,7 +113,6 @@ export function tokenWith(sub: string, scp: Scope[], cnf?: { jkt: string }): str
   return signToken(claims, kid, privateKey);
 }
 
-/** A capability bound to one device key; only the encrypted path has a channel to bind it to. */
 export function boundToken(sub: string, thumbprint: string): string {
   return tokenWith(sub, ["session:read", "session:write", "machine:admin"], { jkt: thumbprint });
 }
@@ -133,7 +121,6 @@ export function tokenFor(sub: string): string {
   return tokenWith(sub, ["session:read", "session:write", "machine:admin"]);
 }
 
-/** Claims of the caller's choosing over the defaults, signed with the key the verifier trusts: a link capability, or a broken one. */
 export function signedClaims(extra: Record<string, unknown>, scp: string[] = ["session:message"]): string {
   const claims = { iss: "reemoat-cp", sub: "u_alice", aud: "m_self", jti: `t_${extra["lnk"] ?? "x"}`, iat, nbf: iat, exp: iat + 300, scp, ...extra };
   return signToken(claims as TokenClaims, kid, privateKey);
@@ -141,7 +128,6 @@ export function signedClaims(extra: Record<string, unknown>, scp: string[] = ["s
 
 export const verifier = new SignedTokenVerifier({ identity });
 
-/** Enough of a store to drive `restore()`; nothing here is ever written back. */
 export function storeOf(rows: PersistedSession[]): SessionStore {
   return { put: () => {}, list: () => rows, remove: () => {} };
 }
@@ -153,7 +139,6 @@ export function rowFor(
 ): PersistedSession {
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, "notes.txt"), "hi\n", "utf8");
-  // Over COMPRESS_MIN_BYTES and compressible, so the download route's exclusion from gzip is drivable.
   writeFileSync(join(root, "big.txt"), "y".repeat(40 * 1024), "utf8");
   return {
     id,
@@ -168,7 +153,6 @@ export function rowFor(
       createdAt: now,
     },
     agentSessionId: null,
-    // No handle, so `restore()` reaps nothing — this driver must not signal anything.
     agentHandle: null,
     status: "exited",
     exit: { reason: "stopped", at: now, detail: null, agentHandle: null, agentConfirmedDead: true },
@@ -192,7 +176,6 @@ export function rowFor(
 
 const rows = [
   rowFor("s_one", join(users, "u_alice", "proj")),
-  // Pinned and second, so a limit of one has to reorder to keep it.
   rowFor("s_two", join(users, "u_alice", "other"), { pinned: true }),
   rowFor("s_three", join(users, "u_bob", "proj")),
 ];
@@ -227,7 +210,6 @@ export const { app, injectWebSocket } = createApp({
   startedAt: now,
   credentials,
   roots: [users],
-  // No logins: the wizard routes answering 503 without one is behaviour under test.
 });
 
 export async function get(path: string, sub: string): Promise<{ status: number; body: any }> {
@@ -238,13 +220,10 @@ export async function get(path: string, sub: string): Promise<{ status: number; 
   return { status: response.status, body: text.length > 0 ? JSON.parse(text) : null };
 }
 
-/** Launch config for stub runtimes that override launch, so no agent binary has to exist on PATH. */
 export function stubAgentConfig(agent: AgentId): AgentLaunchConfig {
   return {
     id: agent,
     displayName: agent,
-    // Deliberately not a path that could exist: if a change ever makes a stub
-    // runtime spawn after all, the failure should name this line.
     command: `/nonexistent/dockercheck/${agent}`,
     args: [],
     env: {},

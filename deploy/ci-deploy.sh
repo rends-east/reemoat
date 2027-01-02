@@ -1,5 +1,4 @@
 #!/bin/sh
-# The runner's half of a control-plane deploy; deploycheck drives every branch through the SSH and GH seams. Never deploys a daemon.
 set -eu
 
 SSH=${SSH:-ssh}
@@ -45,8 +44,6 @@ if [ "$DEPLOY_SERVICE" != "control-plane" ]; then
     deploy/deploy.sh --service daemon"
 fi
 
-# Pending is waited on, not refused: a deploy may be dispatched right after the push. Same gate as ci-release.sh; DEPLOY_SKIP_CHECK_GATE=1 skips it.
-
 if [ "${DEPLOY_SKIP_CHECK_GATE:-0}" = "1" ]; then
   echo "check gate skipped by DEPLOY_SKIP_CHECK_GATE"
 else
@@ -89,17 +86,12 @@ chmod 700 "$SSH_DIR"
 key_file="$SSH_DIR/id_reemoat_deploy"
 known_hosts="$SSH_DIR/known_hosts_reemoat_deploy"
 
-# umask before the write, not chmod after: the key is never readable.
 (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" > "$key_file")
 
-# Removed however this exits: a key left on a reused runner outlives the job.
 cleanup() { rm -f "$key_file"; }
 trap cleanup EXIT INT TERM
 
-# Its own file, overwritten: a reused runner's known_hosts may hold keys nobody checked.
 printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$known_hosts"
-
-# Only deploy.sh, never a reimplementation of its decisions.
 
 remote="cd $DEPLOY_DIR && deploy/deploy.sh --ref $DEPLOY_REF --service $DEPLOY_SERVICE"
 echo "deploying $DEPLOY_REF to $DEPLOY_USER@$DEPLOY_HOST"

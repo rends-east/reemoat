@@ -40,3 +40,17 @@ Split from `daemon-sessions.md` by subject when it reached `docscheck`'s `MAX_RU
 | A silent turn | **Given up after 3 h with nothing from the agent**, on by default; `REEMOAT_TURN_SILENCE_MINUTES`, `0` off, env only. The agent's clock (`lastAgentActivityAt`), never the session's. Same minute as the park, park first. Counted from the machine's last wake at the earliest, a sweep more than two late being a sleep (`awakeSince`, Q2.290). Only while `status` is `running`: never on an unanswered question or while claude reports live background work. Q2.231. The same clock and bound end work nobody prompted (`unpromptedGoneQuiet`), writing nothing and settling no request. Q2.233 |
 | Background tasks | **32 rows** per session (`MAX_TRACKED_ASYNC_TASKS`), live and earlier finished together; the live agent wins an id, oldest-finished go first. On disk only finished rows, in `agent_state_json` under their own **32 KiB** (`MAX_KEPT_TASKS_CHARS`), rows kept whole, so the controls keep their 64 KiB. Q2.228, Q2.234 |
 | Shutdown | 20s graceful, then a bounded 3s parallel SIGKILL sweep, inside `daemon.ts`'s 25s hard exit |
+
+## Easy to undo by accident
+
+- `clip` in `events.ts` copies through a Buffer on purpose: a bare slice keeps the whole parent string in memory.
+- `doResume` calls `makeRoomForWake` only when not `quiet`: a boot pass at the ceiling would evict the sessions it had just resumed.
+- `onStarted`'s `session.exited` handler must end in `dispose`, not only a status write, or a live agent reads exited and its handle is lost.
+- Session callbacks in `registry.ts` check `this.session === session` (drain also `stopRequested`): a replaced or stopping agent's late events would apply.
+- Keep the try/catch around `this.record(event)` in `pump`: a recording fault that unwinds the loop aborts the turn and cancels its pending permissions.
+- `onAgentUnusable` must return while `restarting`: a second `restartAgent` overwrites `this.restart` and leaves whoever waits on it waiting for ever.
+- `CreateOptions` fields such as `from`, `purpose`, `teamRun` and `runSettings` must never be read from a request body: a client would give itself a sender or a run's rights.
+- A failed `managed.start()` in `create` must clear run settings, author, GitHub keys and servers, or a person who takes the session up starts with them.
+- Do not bump `SCHEMA_VERSION` in `store/sqlite.ts` for a new table or nullable column: an older daemon then refuses the database, so there is no rolling back.
+- `isAlive` for the daemon lock counts `EPERM` as dead on purpose: that pid was recycled, and reading it as alive would keep the daemon from ever starting.
+- `configChain` in `session.ts` must stay a chain that never rejects (both arms swallowed): storing the raw result lets one refusal fail every later change.

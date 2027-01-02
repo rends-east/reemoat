@@ -1,6 +1,3 @@
-// Recognition, not identification: a User-Agent is written by the caller, so these words decide nothing.
-
-// Most specific first: each agent string also claims its predecessors, so an earlier Chrome or Safari would swallow Edge and the rest.
 const BROWSERS: ReadonlyArray<readonly [needle: string, name: string]> = [
   ["EdgiOS", "Edge"],
   ["Edg", "Edge"],
@@ -15,7 +12,6 @@ const BROWSERS: ReadonlyArray<readonly [needle: string, name: string]> = [
   ["Safari", "Safari"],
 ];
 
-// Linux last, since Android agents contain it; an iPad reporting Macintosh cannot be told from a Mac.
 const PLATFORMS: ReadonlyArray<readonly [needle: string, name: string]> = [
   ["iPhone", "iPhone"],
   ["iPad", "iPad"],

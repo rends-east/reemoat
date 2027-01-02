@@ -2,8 +2,8 @@ import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import type { PluginManifest } from "./protocol.js";
+import { clip } from "../values.js";
 
-/** A backstop, not a defence: Node IPC holds a message before its length can be read; runner.ts bounds it before sending. */
 export const MAX_PLUGIN_MESSAGE_BYTES = 256 * 1024;
 
 export const MAX_INFLIGHT_INVOCATIONS = 8;
@@ -16,7 +16,6 @@ export const PLUGIN_START_TIMEOUT_MS = 10_000;
 
 export const PLUGIN_STOP_GRACE_MS = 2_000;
 
-// Stop must always resolve: install holds the daemon's one install slot across it.
 const PLUGIN_STOP_DEADLINE_MS = PLUGIN_STOP_GRACE_MS * 2;
 
 export const PLUGIN_LOG_LINES = 20;
@@ -36,11 +35,10 @@ export type ChildMessage =
   | { t: "done"; id: number; ok: false; error: string }
   | { t: "call"; id: number; method: string; args: unknown };
 
-export type PluginInvokeKind = "view" | "action" | "hook" | "classify";
+export type PluginInvokeKind = "view" | "action" | "hook";
 
 export interface PluginProcess {
   send(message: HostMessage): boolean;
-  /** Resolves once nothing more will be written to this child, not once it is gone: a wedged pid is given up on. */
   stop(): Promise<void>;
   recentLogs(): readonly string[];
 }
@@ -48,7 +46,6 @@ export interface PluginProcess {
 export interface PluginLaunch {
   manifest: PluginManifest;
   entry: string;
-  /** The only thing saying which child a message came from; call ids restart per launch (see LivePlugin.generation). */
   onMessage: (message: ChildMessage) => void;
   onExit: (detail: string) => void;
 }
@@ -57,7 +54,6 @@ export interface PluginRuntime {
   launch(options: PluginLaunch): Promise<PluginProcess>;
 }
 
-/** Not detached, since runner.ts exits when its IPC channel closes; REEMOAT_* is stripped as hygiene, not a fence. */
 export class ForkedPluginRuntime implements PluginRuntime {
   launch(options: PluginLaunch): Promise<PluginProcess> {
     return Promise.resolve(new ForkedPlugin(options));
@@ -69,7 +65,6 @@ class ForkedPlugin implements PluginProcess {
   private readonly logs: string[] = [];
   private stopping: Promise<void> | null = null;
   private gone = false;
-  // Node emits error both for a failed spawn and for a failed send or kill on a live child; spawn separates the two.
   private spawned = false;
   private readonly ended: Promise<void>;
 
@@ -79,7 +74,6 @@ class ForkedPlugin implements PluginProcess {
       over = resolve;
     });
 
-    // Inherits tsx's execArgv so runner.ts compiles; a plugin's own server.js must still be plain JavaScript.
     this.child = fork(fileURLToPath(new URL("./runner.ts", import.meta.url)), [], {
       env: pluginEnv(),
       stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -87,7 +81,7 @@ class ForkedPlugin implements PluginProcess {
     });
 
     const keep = (line: string): void => {
-      this.logs.push(line.length > MAX_LOG_LINE_CHARS ? `${line.slice(0, MAX_LOG_LINE_CHARS)}…` : line);
+      this.logs.push(clip(line, MAX_LOG_LINE_CHARS));
       while (this.logs.length > PLUGIN_LOG_LINES) this.logs.shift();
     };
     lines(this.child.stdout, keep);
@@ -110,7 +104,6 @@ class ForkedPlugin implements PluginProcess {
       options.onMessage(parsed as ChildMessage);
     });
 
-    // A failed spawn may never emit exit, so close and a pre-spawn error also finish, exactly once.
     const finish = (detail: string): void => {
       if (this.gone) return;
       this.gone = true;
@@ -157,7 +150,6 @@ class ForkedPlugin implements PluginProcess {
 
   private async doStop(): Promise<void> {
     if (this.gone) return;
-    // Signal only with a pid in hand: before one is assigned, kill targets the daemon's own process group.
     const signal = (which: "SIGTERM" | "SIGKILL"): void => {
       if (this.child.pid !== undefined) this.child.kill(which);
     };
@@ -165,7 +157,6 @@ class ForkedPlugin implements PluginProcess {
     const killer = setTimeout(() => {
       signal("SIGKILL");
     }, PLUGIN_STOP_GRACE_MS);
-    // Raced against a deadline: a pid wedged on a hung mount is never reaped, and nothing would ever settle.
     let giveUp: NodeJS.Timeout | undefined;
     const deadline = new Promise<void>((resolve) => {
       giveUp = setTimeout(resolve, PLUGIN_STOP_DEADLINE_MS);
@@ -202,7 +193,6 @@ function lines(stream: NodeJS.ReadableStream | null, onLine: (line: string) => v
   stream.setEncoding("utf8");
   stream.on("data", (chunk: string) => {
     held += chunk;
-    // The per-newline slice is O(1) since V8 returns a sliced string; one split per chunk measured slower.
     let index = held.indexOf("\n");
     while (index >= 0) {
       onLine(held.slice(0, index));
@@ -218,6 +208,5 @@ function lines(stream: NodeJS.ReadableStream | null, onLine: (line: string) => v
     if (held.length > 0) onLine(held);
   });
   stream.on("error", () => {
-    // The child died mid-write. Its exit is the event that matters.
   });
 }

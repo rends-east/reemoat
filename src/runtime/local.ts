@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcessByStdio } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir, uptime as osUptime } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -15,11 +16,13 @@ import {
   hasLoginFlow,
   isBuiltinAgentId,
   resolveAgent,
+  runEnv,
   type AgentId,
   type AgentLaunchConfig,
   type BuiltinAgentId,
   type LoginStatusProbe,
 } from "../acp/agents.js";
+import { moreAgent, olderThan, type MoreAgent } from "../acp/more.js";
 import { BUILTIN_CATALOGUE, type MachineCatalogue, type SystemId } from "../acp/systems.js";
 import type { GatewayGrant, GatewayGrants, GrantSpec } from "../gateway/types.js";
 import { hostGit, type GitExec } from "../git.js";
@@ -33,6 +36,7 @@ import type {
   Liveness,
   LoginProcess,
   ReapDecision,
+  RunLaunch,
   SessionRuntime,
   StartRefusal,
 } from "./types.js";
@@ -111,12 +115,10 @@ class LocalAgentProcess extends LocalChildProcess implements AgentProcess {
 
 const LOGIN_PROBE_TTL_MS = 3_000;
 
-// Matches MODELS_TTL_MS so the model list and the build under it age together; a moved file is caught per use anyway (Q6.112).
 const AGENT_CLI_TTL_MS = 10 * 60_000;
 
 const LOGIN_PROBE_TIMEOUT_MS = 10_000;
 
-/** The expiry is what keeps the record safe: a sign-in done outside this daemon clears nothing else. */
 export const START_REFUSAL_TTL_MS = 10 * 60_000;
 
 export const MAX_START_REFUSAL_CHARS = 512;
@@ -126,11 +128,9 @@ export function startRefusalLive(held: StartRefusal, now: number): boolean {
 }
 
 export function firstVersion(text: string): string | null {
-  // A lookbehind rather than a word boundary, which would read v2.1.259 as 1.259.
   return /(?<![\d.])(\d+(?:\.\d+)+)/.exec(text)?.[1] ?? null;
 }
 
-/** With an override name the adapter reads the CLI from that variable; without one the CLI replaces the command (Q4.114). */
 export function spawnPlan(
   command: string,
   chosen: AgentCliChoice | null,
@@ -150,12 +150,11 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** BSD script takes argv after the file, util-linux one shell string; macOS script has no -e, so its exit status means nothing. */
 export function hostLoginArgs(
   platform: NodeJS.Platform,
   command: string,
   args: readonly string[],
-  scriptPath = "script",
+  scriptPath: string,
 ): LoginSpawn {
   const bsd = platform === "darwin" || platform === "freebsd" || platform === "openbsd" || platform === "netbsd";
   if (bsd) {
@@ -167,7 +166,6 @@ export function hostLoginArgs(
   };
 }
 
-/** Why this host cannot drive the agent's login, or null; BSD script refuses a piped stdin, so a flow that reads input is blocked there. */
 export function loginBlockedReason(
   platform: NodeJS.Platform,
   interactiveStdin: boolean,
@@ -175,7 +173,6 @@ export function loginBlockedReason(
   hasCli: boolean,
   hasFlow: boolean,
 ): "no_flow" | "no_script" | "no_cli" | "interactive_pty" | null {
-  // First: needing no sign-in is not a host limitation and must outrank the other three.
   if (!hasFlow) return "no_flow";
   if (!hasScript) return "no_script";
   if (!hasCli) return "no_cli";
@@ -204,25 +201,18 @@ export function loginStdio(
 }
 
 export interface LocalRuntimeOptions {
-  // Read at launch and never held, so a replaced token applies to the next session.
   secrets?: (agent: AgentId) => Record<string, string>;
-  // Handed to providers/set over stdio, never merged into an environment.
   systemSecret?: (system: SystemId) => string | null;
-  // A sentence where nothing could sign for a system. Absent, it is read off systemSecret alone, which knows no sign-in.
   systemMissing?: (system: SystemId) => string | null;
-  // Absent where the gateway is switched off: a pairing that goes through it then refuses to start.
   gateway?: GatewayGrants;
-  // Where a routed harness keeps a home of its own; under the daemon's state root in production.
   doorHomes?: string;
   onWarning?: (detail: string) => void;
-  // For the drivers only; nothing in production sets it.
   exec?: (
     command: string,
     args: readonly string[],
     env: NodeJS.ProcessEnv,
     stream: "stdout" | "stderr" | "both",
   ) => Promise<string | null>;
-  // For the drivers only; null means could not tell.
   identify?: (path: string) => Promise<string | null>;
   machine?: MachineCatalogue;
 }
@@ -243,18 +233,16 @@ export class LocalRuntime implements SessionRuntime {
   private readonly identify: (path: string) => Promise<string | null>;
   private readonly machine: MachineCatalogue;
 
-  /** Memoised: `script` does not appear and disappear during a daemon's life. */
   private scriptResolved: string | null | undefined;
   private readonly cliChosen = new Map<AgentId, { at: number; value: AgentCliChoice; build: string | null }>();
 
   private readonly cliInFlight = new Map<AgentId, Promise<AgentCliChoice | null>>();
 
-  // probeGeneration stops an in-flight probe writing a pre-clear answer back after forgetAvailability.
   private readonly loginProbed = new Map<AgentId, { at: number; value: boolean | null }>();
   private readonly loginInFlight = new Map<AgentId, Promise<boolean | null>>();
   private probeGeneration = 0;
+  private readonly forgotten = new Set<() => void>();
 
-  // Deliberately in memory and not cleared by forgetAvailability: a durable record outlives its truth (Q7.99).
   private readonly startRefused = new Map<AgentId, StartRefusal>();
 
   constructor(options: LocalRuntimeOptions = {}) {
@@ -298,9 +286,12 @@ export class LocalRuntime implements SessionRuntime {
     return Promise.all(
       this.machine.harnessIds().map(async (id): Promise<AgentAvailability> => {
         const contributed = this.machine.harness(id);
+        const more = contributed === null ? moreAgent(id) : null;
         const extra =
           contributed === null
-            ? {}
+            ? more === null
+              ? {}
+              : { label: more.name, proven: more.proven }
             : {
                 label: contributed.name,
                 contributedBy: { pluginId: contributed.pluginId, pluginName: contributed.pluginName },
@@ -311,7 +302,7 @@ export class LocalRuntime implements SessionRuntime {
         } catch (error) {
           return {
             id,
-            displayName: contributed?.name ?? id,
+            displayName: contributed?.name ?? more?.name ?? id,
             available: false,
             hint: describeError(error),
             installable: error instanceof AgentUnavailableError && error.installable,
@@ -319,6 +310,10 @@ export class LocalRuntime implements SessionRuntime {
             lastStartRefusal: this.startRefusal(id),
             ...extra,
           };
+        }
+        const old = more === null ? null : await this.tooOld(more);
+        if (old !== null) {
+          return { id, displayName: config.displayName, available: false, hint: old, installable: false, loggedIn: null, lastStartRefusal: this.startRefusal(id), ...extra };
         }
         const loggedIn = await this.loginState(id, generation);
         return {
@@ -361,19 +356,22 @@ export class LocalRuntime implements SessionRuntime {
     this.loginProbed.clear();
     this.loginInFlight.clear();
     this.cliChosen.clear();
-    // Safe to clear: each in-flight decision's cleanup deletes only the entry it still owns.
     this.cliInFlight.clear();
     forgetPathHits();
+    for (const listener of this.forgotten) listener();
   }
 
-  /** The command comes from AGENT_LOGIN, never a request; detached so the kill ladder reaches the whole group. */
+  onForgotten(listener: () => void): () => void {
+    this.forgotten.add(listener);
+    return () => this.forgotten.delete(listener);
+  }
+
   async login(agent: AgentId): Promise<LoginProcess | null> {
     const login = this.builtinLogin(agent);
     const flow = login?.args ?? null;
     if (login === null || flow === null) return null;
     const script = this.scriptPath();
     if (script === null) return null;
-    // The chosen build, so the login writes credentials for the binary sessions run.
     const chosen = await this.agentCli(agent);
     const command = chosen?.path ?? null;
     if (command === null) {
@@ -387,14 +385,12 @@ export class LocalRuntime implements SessionRuntime {
       stdio: [stdin, "pipe", "pipe"],
       detached: true,
     }) as MaybePipedChild;
-    // An EPIPE on a stdin nobody reads would otherwise be an unhandled error.
     child.stdin?.on("error", () => {});
     return new LocalChildProcess(child);
   }
 
   loginSupport(agent: AgentId): AgentLoginSupport {
     const login = this.builtinLogin(agent);
-    // A contributed harness must answer no_flow rather than be absent, or agentStance badges it as unchecked.
     if (login === null) {
       return { supported: false, blocked: "no_flow", needsInput: false, canSignOut: false };
     }
@@ -413,7 +409,6 @@ export class LocalRuntime implements SessionRuntime {
     };
   }
 
-  /** Runs without the pasted secrets, unlike login: the route clears them first. */
   async logout(agent: AgentId): Promise<{ ok: boolean; detail: string | null } | null> {
     const login = this.builtinLogin(agent);
     const args = login?.logoutArgs ?? null;
@@ -425,7 +420,6 @@ export class LocalRuntime implements SessionRuntime {
     const out = await this.exec(command, args, agentEnv(), "stdout");
     const err = await this.exec(command, args, agentEnv(), "stderr");
     const detail = [out, err].map((part) => (part ?? "").trim()).filter((part) => part.length > 0)[0] ?? null;
-    // Not read off an exit code; the route's re-probe settles it.
     return { ok: true, detail };
   }
 
@@ -445,34 +439,56 @@ export class LocalRuntime implements SessionRuntime {
   }
 
   doorHome(agent: AgentId, sessionKey: string | null): string {
-    // Session ids and built-in harness ids are this daemon's own, and neither holds a separator.
     return sessionKey === null ? join(this.doorHomes, agent) : join(this.doorHomes, agent, sessionKey);
   }
 
-  async launch(agent: AgentId, extra: NodeJS.ProcessEnv = {}, routed = false, cwd?: string): Promise<AgentProcess> {
+  async launch(agent: AgentId, extra: NodeJS.ProcessEnv = {}, routed = false, cwd?: string, run: RunLaunch | null = null): Promise<AgentProcess> {
     const config = resolveAgent(agent, this.machine);
+    const more = this.machine.harness(agent) === null ? moreAgent(agent) : null;
+    const old = more === null ? null : await this.tooOld(more);
+    if (old !== null) throw new AgentUnavailableError(old);
     const chosen = await this.agentCli(agent);
-    const { command, env: cliEnv } = spawnPlan(config.command, chosen, this.builtinLogin(agent)?.executableEnv ?? null);
-    // Detached so the whole group can be killed: adapters' own children are not cleaned up under SIGKILL.
-    const child = spawn(command, config.args, {
-      // Secrets after the ambient env so a pasted token wins; extra last so a pinned model beats the host's.
-      // A routed session gets no harness credentials: it is aimed at another vendor's endpoint.
-      env: { ...config.env, ...cliEnv, ...(routed ? {} : this.secrets(agent)), ...extra },
+    const bridged = more?.door === "bridge";
+    const { command, env: cliEnv } = spawnPlan(config.command, bridged ? null : chosen, this.builtinLogin(agent)?.executableEnv ?? null);
+    const own = more === null ? { args: [], env: {} } : this.moreSpawn(more, bridged ? chosen : null, cwd);
+    const child = spawn(command, [...config.args, ...own.args, ...(run?.args ?? [])], {
+      env: { ...config.env, ...cliEnv, ...own.env, ...(routed ? {} : this.secrets(agent)), ...runEnv(run?.env ?? {}), ...extra },
       ...(config.inSessionCwd && cwd !== undefined ? { cwd } : {}),
       stdio: ["pipe", "pipe", "pipe"],
       detached: true,
     }) as PipedChild;
-    // An EPIPE on stdin is otherwise fatal to the whole daemon.
     child.stdin.on("error", () => {});
     return new LocalAgentProcess(child);
   }
 
-  /** A method id only when not routed and a key was pasted, since launch withholds secrets on a routed session. */
   authMethod(agent: AgentId, routed = false): string | null {
     if (routed) return null;
+    const byEnv = moreAgent(agent)?.authByEnv;
+    if (byEnv !== undefined) return (process.env[byEnv.variable] ?? "").trim().length > 0 ? byEnv.method : null;
     const method = ACP_AUTH_METHOD[agent];
     if (method === undefined) return null;
     return Object.keys(this.secrets(agent)).length > 0 ? method : null;
+  }
+
+  private async tooOld(one: MoreAgent): Promise<string | null> {
+    if (one.minVersion === undefined) return null;
+    const version = (await this.agentCli(one.id))?.version ?? null;
+    if (!olderThan(version, one.minVersion)) return null;
+    return `${one.name} ${version} is older than ${one.minVersion}, the oldest this daemon runs. Update it: ${one.install}.`;
+  }
+
+  private moreSpawn(one: MoreAgent, bridged: AgentCliChoice | null, cwd: string | undefined): { args: string[]; env: NodeJS.ProcessEnv } {
+    const env: NodeJS.ProcessEnv = {};
+    const args: string[] = [];
+    const home = this.doorHome(one.id, null);
+    if (one.door === "bridge") env["HARNESS_BRIDGE_STATE"] = home;
+    if (bridged !== null) env["HARNESS_BRIDGE_CLI"] = bridged.path;
+    if (one.workspaceArg !== undefined) {
+      const workspace = join(home, createHash("sha256").update(cwd ?? "").digest("hex").slice(0, 16));
+      mkdirSync(workspace, { recursive: true, mode: 0o700 });
+      args.push(one.workspaceArg, workspace);
+    }
+    return { args, env };
   }
 
   git(): GitExec {
@@ -490,11 +506,9 @@ export class LocalRuntime implements SessionRuntime {
     return findOnPath(login.command);
   }
 
-  /** Override variable first, then the first copy on PATH; held for AGENT_CLI_TTL_MS and re-checked against the file on every use (Q6.112). */
   async agentCli(agent: AgentId): Promise<AgentCliChoice | null> {
     const held = this.cliChosen.get(agent);
     if (held !== undefined && Date.now() - held.at < AGENT_CLI_TTL_MS) {
-      // Fenced on probeGeneration across the await; a null identity keeps the held choice.
       const generation = this.probeGeneration;
       const now = await this.identify(held.value.path);
       if (generation === this.probeGeneration && (now === null || now === held.build)) return held.value;
@@ -508,7 +522,6 @@ export class LocalRuntime implements SessionRuntime {
     const generation = this.probeGeneration;
     const run = this.chooseCli(agent)
       .then((chosen) => {
-        // A miss is never held, so a fresh install is seen at the next launch.
         if (chosen !== null && generation === this.probeGeneration) {
           this.cliChosen.set(agent, { at: Date.now(), value: chosen.value, build: chosen.build });
         }
@@ -521,12 +534,18 @@ export class LocalRuntime implements SessionRuntime {
     return run;
   }
 
-  /** The file is identified before --version so a swap in between re-chooses rather than misreports. */
-  private async chooseCli(agent: AgentId): Promise<{ value: AgentCliChoice; build: string | null } | null> {
-    const login = this.builtinLogin(agent);
-    if (login === null) return null;
+  async cliLaunch(agent: AgentId): Promise<{ command: string; env: NodeJS.ProcessEnv } | null> {
+    const chosen = await this.agentCli(agent);
+    if (chosen === null) return null;
+    return { command: chosen.path, env: { ...resolveAgent(agent, this.machine).env, ...this.secrets(agent) } };
+  }
 
-    const overrideName = login.executableEnv;
+  private async chooseCli(agent: AgentId): Promise<{ value: AgentCliChoice; build: string | null } | null> {
+    const more = this.machine.harness(agent) === null ? moreAgent(agent) : null;
+    const login = this.builtinLogin(agent);
+    if (login === null && (more === null || more.endpointEnv !== undefined)) return null;
+
+    const overrideName = login?.executableEnv ?? null;
     if (overrideName !== null) {
       const override = (process.env[overrideName] ?? "").trim();
       if (override.length > 0) {
@@ -535,14 +554,14 @@ export class LocalRuntime implements SessionRuntime {
       }
     }
 
-    const onPath = findOnPath(login.command);
+    const onPath = findOnPath(login?.command ?? more!.command);
     if (onPath === null) return null;
     const build = await this.identify(onPath);
-    return { value: { path: onPath, version: await this.cliVersion(onPath), source: "path" }, build };
+    return { value: { path: onPath, version: await this.cliVersion(onPath, more?.versionArgs), source: "path" }, build };
   }
 
-  private async cliVersion(command: string): Promise<string | null> {
-    const out = await this.exec(command, ["--version"], agentEnv(), "stdout");
+  private async cliVersion(command: string, args: readonly string[] = ["--version"]): Promise<string | null> {
+    const out = await this.exec(command, args, agentEnv(), "stdout");
     return firstVersion(out ?? "");
   }
 
@@ -590,13 +609,8 @@ export class LocalRuntime implements SessionRuntime {
     return probe;
   }
 
-  /**
-   * True, false, or null for cannot tell; a pasted credential only answers cannot tell, never overrides a clean false.
-   * `signedOut(agent)` used to live here as a prompt-path guard; the agent's own auth failure now ends the session instead.
-   */
   private async readLoginState(agent: AgentId): Promise<boolean | null> {
     const pasted = Object.keys(this.secrets(agent)).length > 0;
-    // Never false for a contributed harness: admit refuses on false, which is why a start refusal is kept separately.
     const spec = this.builtinLogin(agent);
     if (spec === null) return pasted ? true : null;
 
@@ -616,7 +630,6 @@ export class LocalRuntime implements SessionRuntime {
     return pasted ? true : null;
   }
 
-  /** Runs with the pasted credential in its environment, which readLoginState relies on. */
   private probe(
     command: string,
     args: readonly string[],
@@ -637,7 +650,6 @@ export class LocalRuntime implements SessionRuntime {
     return handle.pid > 1 ? isAlive(-handle.pid) : "dead";
   }
 
-  /** Fenced on boot time only, so pids that wrap within a boot are not caught; not awaited, so a kill is reported unconfirmed. */
   reap(handle: AgentHandle | null, createdAt: number, enabled: boolean): ReapDecision {
     if (handle === null) {
       return { killed: false, confirmedDead: true, detail: "the daemon restarted; no agent was recorded" };
@@ -650,7 +662,6 @@ export class LocalRuntime implements SessionRuntime {
       };
     }
     const { pid } = handle;
-    // Only a definite death confirms: unknown is EPERM, a pid that belongs to somebody else now.
     if (isAlive(pid) === "dead") {
       return { killed: false, confirmedDead: true, detail: "the daemon restarted; its agent was already gone" };
     }
@@ -675,9 +686,7 @@ function killGroup(pid: number | null, signal: NodeJS.Signals, fallback: () => v
   try {
     if (process.platform === "win32") fallback();
     else process.kill(-pid, signal);
-  } catch {
-    // Already gone, or never started; on POSIX never fall back to kill(pid) (recycled non-leader).
-  }
+  } catch {}
 }
 
 function runProbe(
@@ -692,7 +701,6 @@ function runProbe(
       [...args],
       { timeout: LOGIN_PROBE_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 1024 * 1024, env },
       (error, stdout, stderr) => {
-        // Exit 1 is an answer for the status commands; the error only matters when there is no output at all.
         const text = (
           stream === "both" ? `${stdout.toString()}\n${stderr.toString()}` : (stream === "stderr" ? stderr : stdout).toString()
         ).trim();
@@ -703,23 +711,19 @@ function runProbe(
   });
 }
 
-/** Missing is a key of its own so a vanished CLI is a change; null is could not tell and never re-chooses. */
 async function cliBuild(path: string): Promise<string | null> {
   const probe = await probeBuild(path);
   if (probe === null) return null;
   return probe.kind === "file" ? probe.key : "\0missing";
 }
 
-/** Unreadable output is cannot tell, never logged out; exit codes are not read, and signedOut is tested first. */
 export function readLoginAnswer(probe: LoginStatusProbe, answer: string): boolean | null {
   if (probe.reads === "json") {
     try {
       const parsed = JSON.parse(answer) as { loggedIn?: unknown };
       if (parsed.loggedIn === true) return true;
       if (parsed.loggedIn === false) return false;
-    } catch {
-      // Not JSON: cannot tell, not logged out.
-    }
+    } catch {}
     return null;
   }
   if (probe.signedOut.test(answer)) return false;

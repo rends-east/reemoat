@@ -1,8 +1,6 @@
 ---
 paths:
   - src/archive.ts
-  - packages/web/src/ui/ImportCode.tsx
-  - packages/web/src/importSkill.ts
 ---
 
 ## What this is
@@ -36,8 +34,7 @@ comparison:
   case-insensitive filesystem (APFS, NTFS) `.GIT/config` *is* `.git`, whose
   `core.fsmonitor` the `git status` in `changes.ts` would run, no executable bit needed.
   `importFolderName` and `settleFolderName` carry the same fold. Reversible in one
-  clause, deliberately kept. The export skill excludes `.git`; history comes from asking
-  the agent to clone.
+  clause, deliberately kept. History comes from asking the agent to clone.
 
 ## The target is untouched until the last moment
 
@@ -94,30 +91,6 @@ comparison:
 - **Never `handle.createReadStream` per member**: each registers a `close` listener on the
   shared `FileHandle` until the import ends. `readRange` reads positionally.
 
-## The client
-
-- **A `Sheet` on component state, not a route.** `App` draws overlays from the live
-  route, so a nested route would unmount `NewSession` with the machine, agent and folder
-  already chosen; Q7.69's case for routes does not transfer. `Sheet.onClose` makes every
-  dismissal (Escape, ✕, scrim) land on the form behind it, and `webcheck` reads the
-  props. Android's Back still pops `/new/…` and closes both: the accepted cost.
-- **An old daemon is known by the shape of its refusal, never its version**: with no
-  route it answers Hono's bare 404, which `parseBody` turns into `code === "http_404"`.
-  `DAEMON_VERSION` is a label (`compatibility.md` rule 1), and a new client against an old
-  daemon is this fleet's ordinary state.
-- **The skill text is on screen, not only on the clipboard**: a bounded, scrollable
-  `<pre>` with the copy icon in its corner. The box carries `overscroll-contain` (the
-  sheet body is itself a scroller), and the button sits on the wrapper, not inside the
-  scroller.
-- **`onDragOver` must `preventDefault` or `drop` never fires.** The drop target is the
-  whole sheet body, as `Composer`'s is the whole composer.
-- **Nothing is drawn before the daemon answers**: the picker moves to
-  `answer.import.path`, never to a name derived from the file sent.
-- **The skill is a string constant, not an asset under `public/`** (nothing to 404), and
-  a prompt containing the skill rather than a `SKILL.md`. `webcheck` holds that what it
-  asks for is what `safeMemberPath` accepts; a skill asking for `.git` gets the whole
-  archive refused.
-
 ## Bounds
 
 | | |
@@ -127,15 +100,18 @@ comparison:
 | `MAX_IMPORT_ENTRIES` | 20 000; bytes cannot see an inode (`MAX_UPLOADS_PER_SESSION`'s argument) |
 | `MAX_IMPORT_PATH_CHARS` / `MAX_IMPORT_DEPTH` | 1024 / 64, per member |
 | Central directory | 16 MiB, its own ceiling: read whole, and sized by the archive rather than the entry cap |
-| Concurrency | One import at a time (`409 import_busy`): no per-session accounting to fall back on, and the relay's 256 streams would be 12 GiB of archive |
+| Concurrency | One import at a time (`409 import_busy`): no per-session accounting to fall back on, and many at once would be gigabytes of archive |
 
 ## Known limitations
 
 - Q7.62 applies: the body-cancel obligation hangs off the streaming exemption, so this
-  route is covered without being told. What a parked sender costs a real tunnel is not
-  measured.
+  route is covered without being told.
 - **No member CRC is verified**: corruption yields a silently wrong file, bounded and
   contained but unchecked.
 - **An imported file loses its executable bit**: every member is written `0o600`, so a
   `gradlew` arrives non-executable. Deliberate for now, rather than honour a mode field
   somebody else wrote.
+
+## Easy to undo by accident
+
+- `settleFolderName` must reject names matching `STAGING_NAME`, or `sweepStaleStaging` later deletes the published folder.

@@ -2,7 +2,7 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { MAX_RUN_COMMAND_BYTES, MAX_SOCKET_MESSAGE_BYTES } from "@reemoat/protocol";
+import { MAX_RUN_COMMAND_BYTES } from "@reemoat/protocol";
 import type { AgentId, AgentLaunchConfig } from "../src/acp/agents.js";
 import { DEFAULT_MAX_EVENT_BYTES, MemoryEventStore, endedWithDaemon, truncateEvent } from "../src/events.js";
 import type { AgentConfig, AnswerResolvedBy, SessionEvent } from "../src/events.js";
@@ -14,6 +14,7 @@ import {
   ultracodeOptionId,
   withUltracode,
 } from "../src/registry.js";
+import { FULL_ACCESS_MODES } from "../src/session.js";
 import {
   CLAUDE_ALLOWED_TOOLS,
   CLAUDE_WITHDRAWN_PEER_TOOLS,
@@ -26,7 +27,6 @@ import {
 } from "../src/acp/agents.js";
 import { PEER_SERVER_NAME } from "../src/peers/envelope.js";
 import { SEND_FILE_TOOL_NAME } from "../src/peers/files.js";
-import { MAX_APPLIED_BOARD_CHARS, MAX_BOARD_WHY_CHARS, MAX_PROPOSAL_CHARS_PER_CALL, MAX_PROPOSALS_PER_CALL, TASK_TOOL_NAMES } from "../src/tasks/tools.js";
 import { LocalRuntime } from "../src/runtime/local.js";
 import { MAX_RUN_TAIL_BYTES } from "../src/runs.js";
 import type { AgentAvailability, AgentProcess } from "../src/runtime/types.js";
@@ -35,15 +35,14 @@ import { tmp } from "./tmp.js";
 import { check, report } from "./daemoncheck.env.js";
 import { now, tokenFor, verifier, credentials, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
-// The bytes the socket writes, not what `estimateBytes` budgets: the gap between them is what the census catches.
+const MAX_SOCKET_MESSAGE_BYTES = 1024 * 1024;
+
 const weighEvent = (event: SessionEvent): number => Buffer.byteLength(JSON.stringify(event), "utf8");
 
-// The real ingest path's output, carried across: the config caps are not exported, so a restated fixture would drift.
 let ingestedWideConfig: AgentConfig | null = null;
 
 process.stdout.write("\nwhat the agent says after its turn has ended\n");
 {
-  // An agent that answers the prompt at once and keeps talking after its turn has ended.
   const acp = await import("@agentclientprotocol/sdk");
   const hook: {
     emit: (update: Record<string, unknown>) => void;
@@ -141,7 +140,6 @@ process.stdout.write("\nwhat the agent says after its turn has ended\n");
   hook.emit(say("still working on it"));
   hook.emit(say("nearly there"));
   await settle();
-  // One row: words that close together are one stretch of the same message (Q2.295).
   check(
     "what the agent says after the turn is recorded without a second prompt",
     texts(),
@@ -149,14 +147,12 @@ process.stdout.write("\nwhat the agent says after its turn has ended\n");
   );
   check("and the session is still idle, because the turn really did end", managed.status, "idle");
 
-  // Larger than the session queue's own bound, so a loss rather than a delay would show.
   for (let index = 0; index < 2_500; index += 1) hook.emit(say(`burst ${index}\n`));
   await settle();
   const burst = texts().slice(1).join("").trimEnd().split("\n");
   check("a burst past the queue's own bound loses nothing", burst.length, 2_500);
   check("and arrives in the order it was sent", [burst[0], burst[2_499]], ["burst 0", "burst 2499"]);
 
-  // `agent_log` and `other` are dropped out of turn on purpose: recording them would put an unbounded stderr stream in the log.
   const before = managed.log.read(0, 10_000, 4 * 1024 * 1024).length;
   hook.emit({ sessionUpdate: "session_info_update", info: { title: "ignored" } });
   hook.stderr("[debug] a line nothing draws");
@@ -174,7 +170,6 @@ process.stdout.write("\nwhat the agent says after its turn has ended\n");
 
 process.stdout.write("\nwho owns a session's events\n");
 {
-  // The release is identity-checked: a stale release clearing the turn's hold would pin the turn for the session's life.
   const acp = await import("@agentclientprotocol/sdk");
   const hook: { emit: (update: Record<string, unknown>) => void; answer: () => void } = {
     emit: () => {},
@@ -215,7 +210,6 @@ process.stdout.write("\nwho owns a session's events\n");
             send({ jsonrpc: "2.0", id, result: { sessionId: "conv_1", modes: null, configOptions: [] } });
             break;
           case acp.methods.agent.session.prompt:
-            // Held open until the test says so, so the turn is genuinely in flight.
             hook.answer = () => send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
             break;
           default:
@@ -260,7 +254,6 @@ process.stdout.write("\nwho owns a session's events\n");
       .filter((stored) => stored.event.type === "text")
       .map((stored) => (stored.event as unknown as { text: string }).text);
 
-  // `session_started` is pushed by `Session.adopt`, before `onStarted`, so it is logged when the session starts.
   const kinds = (): string[] =>
     managed.log.read(0, 100, 1024 * 1024).map((stored) => stored.event.type);
   check(
@@ -269,7 +262,6 @@ process.stdout.write("\nwho owns a session's events\n");
     ["workspace", "status", "agent_config", "status", "session_started"],
   );
 
-  // A drain is running: the agent has been adopted and no turn has started.
   hook.emit(say("before any turn"));
   await settle();
   check("a drain reads before the first prompt", texts(), ["before any turn"]);
@@ -293,11 +285,9 @@ process.stdout.write("\nwho owns a session's events\n");
 
 process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
 {
-  // claude's shape after background work comes back: output, questions and a plan with no session/prompt, each cycle ended by a usage_update carrying its origin.
   const acp = await import("@agentclientprotocol/sdk");
   type Rig = {
     marks: boolean;
-    // Off for one prompt, so a turn's end is seen ending the work with no marker's help.
     markTurn: boolean;
     emit: (update: Record<string, unknown>) => void;
     ask: (method: string, params: Record<string, unknown>) => Promise<any>;
@@ -369,7 +359,6 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
             break;
           case acp.methods.agent.session.prompt: {
             const finish = (stopReason: string): void => {
-              // The adapter's order: the result's usage_update, then the answer to session/prompt.
               if (rig.marks && rig.markTurn) rig.emit(cycleEnd("human"));
               send({ jsonrpc: "2.0", id, result: { stopReason } });
             };
@@ -452,7 +441,6 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
       },
     });
 
-  // An agent that has never marked where a cycle ends is not tracked at all: nothing could ever end it.
   const plain = await registry.create({ agent: "kimi", cwd: dir });
   const plainRig = rigs[0]!;
   plain.prompt("go");
@@ -477,12 +465,10 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
   await settle();
   const lit = managed.snapshot();
   check("output with no turn held is the agent working", [lit.status, lit.turn, typeof lit.unpromptedSince], ["running", null, "number"]);
-  // Q2.44's objection to widening showsWorking was Send; a daemon that says this also says it takes a message now.
   check("and a daemon that says so is one that takes a message mid-work", lit.midTurnDelivery !== null, true);
   check("so it is not released, however long ago anybody typed", managed.parkable(Date.now() + 10 * silenceMs, 0), false);
   check("nor is its agent restarted under it for a credential", managed.takesCredentialChange, false);
   check("and a /clear is refused rather than deciding the cycle's fate", (await managed.clearContext("/clear")).kind, "busy");
-  // Ultracode is the third restart, and kimi offers no row for it, so its gate is read off the source.
   const registryCode = (await readFile(new URL("../src/registry.ts", import.meta.url), "utf8")).replace(/^\s*\/\/[^\n]*$/gm, "");
   check(
     "nor its agent restarted for ultracode, on the same three facts",
@@ -507,7 +493,6 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
   await settle();
   check("a subagent's step is a delegation, not the agent's own cycle", managed.snapshot().unpromptedSince, null);
 
-  // Q2.232: the defect as filed — a question raised with no turn held was cancelled on arrival.
   const asked = question(rig);
   await settle();
   check("a question raised with no turn held is parked, not refused", [managed.status, managed.snapshot().pendingElicitations.length], ["blocked", 1]);
@@ -529,7 +514,6 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
   rig.emit(cycleEnd("task-notification"));
   await settle();
 
-  // A turn ending is not an answer.
   rig.holdNextPrompt = true;
   managed.prompt("hold on");
   await settle();
@@ -544,7 +528,6 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
   const lateAnswer = await post(`/sessions/${managed.id}/permissions/${late}`, { optionId: "o_no" });
   check("and it can still be answered", [lateAnswer.status, ((await inTurn) as any)?.outcome?.optionId], [200, "o_no"]);
 
-  // Stop with no turn: send, sweep, watch, as a turn's Stop does.
   rig.emit(say("working on the next part"));
   const parkedPlan = permission(rig, "Approve Plan");
   await settle();
@@ -556,7 +539,6 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
   check("and what it had parked was answered cancelled, by the person", [((await parkedPlan) as any)?.outcome?.outcome, resolutions().at(-1)], ["cancelled", "turn_cancelled"]);
   check("and it settled once the cycle said it had ended", [stopped.body?.settled, managed.status, managed.snapshot().cancelRequestedAt], [true, "idle", null]);
 
-  // Revising a plan parked with no turn: cancel, then the message goes through as a turn of its own.
   rig.emit(say("still going"));
   await settle();
   rig.onCancel = () => {};
@@ -578,10 +560,8 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
   const idleCancel = await post(`/sessions/${managed.id}/cancel`);
   check("with nothing working and nothing parked, Stop is still the lost race it was", [idleCancel.body?.cancelled, idleCancel.body?.turn], [false, null]);
 
-  // The safety net: the silent-turn clock, for an adapter that stops sending the marker.
   rig.emit(say("a cycle whose end never comes"));
   await settle();
-  // Measured from the agent's own last word, the clock the sweep reads, rather than from a margin.
   const lastWord = managed.lastAgentActivityAt ?? Number.NaN;
   registry.abandonWedgedTurns(lastWord + silenceMs - 1);
   check("the silent-turn clock leaves unprompted work alone a moment before the bound", typeof managed.snapshot().unpromptedSince, "number");
@@ -597,7 +577,6 @@ process.stdout.write("\nwhat the agent asks, and does, with no turn held\n");
   check("stopping the session answers what is parked and ends the work", [((await blocking) as any)?.outcome?.outcome, managed.snapshot().unpromptedSince], ["cancelled", null]);
   check("and the old resolvers are unreachable", resolutions().filter((by) => by === "no_turn" || by === "turn_ended" || by === "pump_failed"), []);
 
-  // Q2.256, as filed: stopping a background task lit a working line nothing ended, and Stop left it standing.
   const noticed = await registry.create({ agent: "kimi", cwd: dir });
   const noticeRig = rigs[2]!;
   const noticeLog = () => noticed.log.read(0, 10_000, 4 * 1024 * 1024).map((stored) => stored.event);
@@ -691,7 +670,6 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
   const claude = effort(["default", "low", "medium", "high", "xhigh", "max"]);
 
   const asked = { ultracode: false, elicitation: true };
-  // Q2.242, Q6.118: no claude session is handed a tool that answers to Claude Code's own terminal or cloud, and send_file runs unasked (Q2.252).
   const withdrawn = { disallowedTools: [...CLAUDE_WITHDRAWN_TOOLS], allowedTools: [...CLAUDE_ALLOWED_TOOLS] };
   check("claude is asked for it in the one shape its adapter reads", sessionMetaFor("claude", { ...asked, ultracode: true }), {
     claudeCode: { options: { settings: { ultracode: true }, ...withdrawn } },
@@ -705,7 +683,6 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
     ["allowedTools", "disallowedTools"],
   );
 
-  // What is withdrawn, measured 2026-10-02 on claude 2.1.287: 27 tools with ListAgents alone gone, 22 with this list.
   check("Claude Code's own session listing is still the first of them", CLAUDE_WITHDRAWN_TOOLS.slice(0, CLAUDE_WITHDRAWN_PEER_TOOLS.length), [
     ...CLAUDE_WITHDRAWN_PEER_TOOLS,
   ]);
@@ -717,9 +694,7 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
     ),
     [],
   );
-  // Element by element: `SendUserMessage` holds `SendMessage` as a substring.
   const KEPT = [
-    // How claude continues its own subagents (Q2.242), and the work this daemon already tracks (Q2.228).
     "SendMessage",
     "Agent",
     "Workflow",
@@ -734,7 +709,6 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
     "WebFetch",
     "WebSearch",
     "TodoWrite",
-    // Scheduling is left exactly as the harness ships it, on the owner's word.
     "CronCreate",
     "CronDelete",
     "CronList",
@@ -742,16 +716,12 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
     "RemoteTrigger",
   ];
   check("claude keeps what works here, SendMessage and its own scheduling included", KEPT.filter((tool) => CLAUDE_WITHDRAWN_TOOLS.includes(tool)), []);
-  // The CLI resolves these before it reads the list, so naming one would withdraw the tool it stands for.
-  // Read off claude 2.1.288's own alias table, the three MCP-resource names included.
   const ALIASES = ["Task", "KillShell", "KillBash", "RunWorkflow", "ListPeers", "Brief", "ListMcpResources", "ReadMcpResource", "ReadMcpResourceDir"];
   check("and no alias is listed, since one of them names a tool that stays", ALIASES.filter((tool) => CLAUDE_WITHDRAWN_TOOLS.includes(tool)), []);
-  check("send_file and the task and board tools are allowed under the names claude gives an MCP tool", [...CLAUDE_ALLOWED_TOOLS], [
+  check("send_file is allowed under the name claude gives an MCP tool", [...CLAUDE_ALLOWED_TOOLS], [
     `mcp__${PEER_SERVER_NAME}__${SEND_FILE_TOOL_NAME}`,
-    ...TASK_TOOL_NAMES.map((tool) => `mcp__${PEER_SERVER_NAME}__${tool}`),
   ]);
 
-  // codex: one feature, measured 2026-10-02 on 0.160.0 to take request_plugin_install and nothing else off the list.
   const featuresOff = Object.fromEntries(CODEX_WITHDRAWN_FEATURES.map((feature) => [feature, false]));
   check("codex is told through CODEX_CONFIG, with nothing set by anybody", JSON.parse(codexConfigEnv(undefined) ?? "null"), {
     features: featuresOff,
@@ -773,7 +743,6 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
     [undefined, undefined, undefined, undefined],
   );
   {
-    // A stand-in on PATH, so the real resolver runs with or without codex installed.
     const bin = tmp("codexbin-");
     writeFileSync(join(bin, "codex"), "#!/bin/sh\nexit 0\n");
     chmodSync(join(bin, "codex"), 0o755);
@@ -795,7 +764,6 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
     }
   }
 
-  // Which control the extra row belongs on — by category, never by id.
   check("the row goes on claude's effort control", ultracodeOptionId(claude, "claude"), "effort");
   check(
     "and not on a model that cannot carry it, which is the agent's own answer",
@@ -836,14 +804,12 @@ process.stdout.write("\nultracode, which claude offers and ACP has no field for\
     true,
   );
 
-  // The overlay is for drawing: the config `setConfigOption` validates against must never grow this choice.
   check(
     "the live config the daemon validates against is not touched",
     claude.options[1]?.choices.map((choice) => choice.value),
     ["default", "low", "medium", "high", "xhigh", "max"],
   );
 
-  // `_meta` is a request parameter, so the only way to observe it is to be the agent.
   const acp = await import("@agentclientprotocol/sdk");
   const { Session } = await import("../src/session.js");
   const { PassThrough } = await import("node:stream");
@@ -990,13 +956,203 @@ process.stdout.write("\nclaude opens a new conversation in Auto\n");
   check("one its settings opened on another mode is left there", [chosen.mode, chosen.sent], ["acceptEdits", []]);
   const other = await opened("kimi", "default");
   check("and another agent is never moved", [other.mode, other.sent], ["default", []]);
+
+  type Stub = { offers: string[]; opensOn: string; comesBackOn: string; refuses: boolean; strays: string | null };
+  const spawnTeam = (stub: Stub, sent: string[]): AgentProcess => {
+    let mode = stub.opensOn;
+    const toAgent = new PassThrough();
+    const toClient = new PassThrough();
+    const send = (message: unknown): void => void toClient.write(`${JSON.stringify(message)}\n`);
+    let buffer = "";
+    toAgent.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        if (line.trim().length === 0) continue;
+        const message = JSON.parse(line) as Record<string, any>;
+        const id = message["id"];
+        const params = (message["params"] ?? {}) as Record<string, any>;
+        const state = () => ({
+          modes: { currentModeId: mode, availableModes: stub.offers.map((one) => ({ id: one, name: one, description: null })) },
+          configOptions: [
+            { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: mode, options: stub.offers.map((one) => ({ value: one, name: one })) },
+          ],
+        });
+        const set = (wanted: string): boolean => {
+          sent.push(`mode=${wanted}`);
+          if (stub.refuses && wanted !== "auto") {
+            send({ jsonrpc: "2.0", id, error: { code: -32603, message: "not allowed here" } });
+            return false;
+          }
+          mode = wanted;
+          return true;
+        };
+        switch (message["method"]) {
+          case acp.methods.agent.initialize:
+            send({ jsonrpc: "2.0", id, result: { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: { sessionCapabilities: { resume: {} } }, authMethods: [] } });
+            break;
+          case acp.methods.agent.session.new:
+            mode = stub.opensOn;
+            send({ jsonrpc: "2.0", id, result: { sessionId: "conv_team", ...state() } });
+            break;
+          case acp.methods.agent.session.resume:
+            mode = stub.comesBackOn;
+            send({ jsonrpc: "2.0", id, result: state() });
+            break;
+          case acp.methods.agent.session.setConfigOption:
+            if (set(String(params["value"]))) send({ jsonrpc: "2.0", id, result: { configOptions: state().configOptions } });
+            break;
+          case acp.methods.agent.session.prompt:
+            sent.push("prompt");
+            if (stub.strays !== null) {
+              mode = stub.strays;
+              send({ jsonrpc: "2.0", method: acp.methods.client.session.update, params: { sessionId: "conv_team", update: { sessionUpdate: "current_mode_update", currentModeId: mode } } });
+              stub.strays = null;
+            }
+            send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+            break;
+          default:
+            if (id !== undefined) send({ jsonrpc: "2.0", id, result: {} });
+        }
+      }
+    });
+    return {
+      stdin: toAgent,
+      stdout: toClient,
+      stderr: new PassThrough(),
+      handle: null,
+      onceStartError: () => () => {},
+      onceExit: () => () => {},
+      hasExited: false,
+      waitForExit: async () => true,
+      endStdin: () => toAgent.end(),
+      kill: async () => {},
+    } as unknown as AgentProcess;
+  };
+
+  const teamed = async (agent: AgentId, stub: Stub, run: { teamRun?: boolean; teamBuilder?: boolean }) => {
+    const sent: string[] = [];
+    class TeamRuntime extends LocalRuntime {
+      override async availability(): Promise<AgentAvailability[]> {
+        return [{ id: agent, displayName: "fake", available: true, installable: false, loggedIn: true, hint: null, lastStartRefusal: null }];
+      }
+      override describe(id: AgentId): AgentLaunchConfig {
+        return stubAgentConfig(id);
+      }
+      override async launch(): Promise<AgentProcess> {
+        return spawnTeam(stub, sent);
+      }
+    }
+    const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new TeamRuntime());
+    const managed = await registry.create({ agent, cwd: tmp("teamcheck-"), ...run });
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
+    return {
+      registry,
+      managed,
+      sent,
+      mode: (): string => managed.snapshot().agentConfig?.modes?.current ?? "<none>",
+      taken: (): [string, string[]] => [managed.snapshot().agentConfig?.modes?.current ?? "<none>", sent.splice(0)],
+      turn: async (): Promise<void> => {
+        managed.prompt("go");
+        await settle();
+      },
+      again: async (): Promise<void> => {
+        await managed.stop("parked");
+        sent.length = 0;
+        await managed.resume(5_000);
+        await settle();
+      },
+    };
+  };
+
+  for (const [agent, full, ordinaryMode, offers] of [
+    ["claude", "bypassPermissions", "default", ["default", "acceptEdits", "plan", "auto"]],
+    ["codex", "agent-full-access", "agent", ["read-only", "agent"]],
+  ] as const) {
+    const stub = (more: Partial<Stub> = {}): Stub => ({ offers: [...offers, full], opensOn: ordinaryMode, comesBackOn: ordinaryMode, refuses: false, strays: null, ...more });
+
+    const run = await teamed(agent, stub(), { teamRun: true });
+    check(`${agent}: a team run opens with full access, by one set of the mode it offers`, run.taken(), [full, [`mode=${full}`]]);
+    await run.turn();
+    check(`${agent}: a turn of it sends no mode again`, run.taken(), [full, ["prompt"]]);
+    await run.again();
+    check(`${agent}: resumed, it is put back before anything else`, run.taken(), [full, [`mode=${full}`]]);
+    await run.registry.shutdown();
+
+    for (const back of agent === "claude" ? ["auto", "default"] : ["agent", "read-only"]) {
+      const old = stub({ offers: [...offers], opensOn: back, comesBackOn: back });
+      const earlier = await teamed(agent, old, { teamRun: true });
+      await earlier.turn();
+      old.offers = [...offers, full];
+      await earlier.again();
+      check(`${agent}: one from before that comes back in ${back} gets full access`, earlier.taken(), [full, [`mode=${full}`]]);
+      await earlier.registry.shutdown();
+    }
+
+    const strayed = await teamed(agent, stub({ strays: ordinaryMode }), { teamRun: true });
+    strayed.sent.length = 0;
+    await strayed.turn();
+    await strayed.turn();
+    check(`${agent}: a mode the agent left by itself is taken back before the next turn`, strayed.taken(), [full, ["prompt", `mode=${full}`, "prompt"]]);
+    await strayed.registry.shutdown();
+
+    const absent = await teamed(agent, stub({ offers: [...offers] }), { teamRun: true });
+    check(
+      `${agent}: where it is not offered the run goes on as any conversation`,
+      absent.taken(),
+      agent === "claude" ? ["auto", ["mode=auto"]] : ["agent", []],
+    );
+    await absent.registry.shutdown();
+
+    const refused = await teamed(agent, stub({ refuses: true }), { teamRun: true });
+    check(
+      `${agent}: and where setting it is refused`,
+      refused.taken(),
+      agent === "claude" ? ["auto", [`mode=${full}`, "mode=auto"]] : ["agent", [`mode=${full}`]],
+    );
+    await refused.turn();
+    check(`${agent}: whose turns still run`, refused.sent.includes("prompt"), true);
+    await refused.registry.shutdown();
+
+    const builder = await teamed(agent, stub(), { teamRun: true, teamBuilder: true });
+    await builder.turn();
+    await builder.again();
+    check(`${agent}: the builder's conversation never gets it`, [builder.mode() === full, builder.sent.includes(`mode=${full}`)], [false, false]);
+    await builder.registry.shutdown();
+
+    const plain = await teamed(agent, stub(), {});
+    const opening = plain.taken();
+    await plain.turn();
+    await plain.again();
+    check(
+      `${agent}: a conversation outside a team is as it was`,
+      [opening, plain.sent.includes(`mode=${full}`)],
+      [agent === "claude" ? ["auto", ["mode=auto"]] : ["agent", []], false],
+    );
+    await plain.registry.shutdown();
+  }
+
+  const installed = "../node_modules/@agentclientprotocol/";
+  const { SessionModeManager } = (await import(`${installed}claude-agent-acp/dist/session-mode.js`)) as {
+    SessionModeManager: { prototype: { buildAvailableModes: () => { id: string }[] } };
+  };
+  check(
+    "the installed claude adapter still names these modes",
+    SessionModeManager.prototype.buildAvailableModes().map((one) => one.id).filter((one) => one === "auto" || one === FULL_ACCESS_MODES.claude),
+    process.geteuid?.() === 0 && !process.env["IS_SANDBOX"] ? ["auto"] : ["auto", "bypassPermissions"],
+  );
+  const codex = await readFile(new URL(`${installed}codex-acp/dist/index.js`, import.meta.url), "utf8");
+  check(
+    "and the installed codex adapter",
+    [FULL_ACCESS_MODES.codex ?? "", "agent", "read-only"].map((one) => new RegExp(`static \\w+ = new _AgentMode\\(\\s*"${one}"`).test(codex)),
+    [true, true, true],
+  );
 }
 
 process.stdout.write("\nthe mode a person chose, across the restart a setting causes\n");
 {
-  // `applyUltracode` restarts the agent, which comes back on its own mode, so the restore must put the chosen mode back.
   const acp = await import("@agentclientprotocol/sdk");
-  // The first conversation is wide and every later one narrow, or the restore's withdrawal guards can never refuse.
   let conversations = 0;
   const wide = (): boolean => conversations <= 1;
   const modes = () =>
@@ -1010,7 +1166,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
           { id: "default", name: "Manual", description: null },
           { id: "acceptEdits", name: "Accept Edits", description: null },
         ];
-  // `effort` keeps all three choices: `ultracodeOptionId` reads `xhigh` as the capability test, so the narrowing rides on a second control.
   const effort = (value: string) => ({
     id: "effort",
     name: "Effort",
@@ -1043,10 +1198,8 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
         ],
   });
 
-  // What the daemon sent: the only thing that tells a refusing guard from a value that happened to match.
   const sent: string[] = [];
 
-  // Fired once on the restore's first RPC: the only deterministic way into the window `restarting` closes.
   let restoreHook: (() => void) | null = null;
   const fireRestoreHook = (): void => {
     const armed = restoreHook;
@@ -1055,7 +1208,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
     armed();
   };
 
-  // Fired once on a restart's conversation-opening RPC, while there is no agent; scoped by arming, not by method.
   let resumeHook: (() => void) | null = null;
   const fireResumeHook = (): void => {
     const armed = resumeHook;
@@ -1064,11 +1216,9 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
     armed();
   };
 
-  // `current_mode_update` is the only ingest path onto `modes.current` that `toModes` does not guard.
   const modalHook: { emit: (update: Record<string, unknown>) => void } = { emit: () => {} };
 
   const spawnModal = (): AgentProcess => {
-    // Per process: this state does not survive a restart, as a real agent's does not.
     let mode = "default";
     let level = "default";
     let verb = "terse";
@@ -1106,10 +1256,7 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
             break;
           case acp.methods.agent.session.new:
           case acp.methods.agent.session.resume:
-            // Before the answer, so the sample is taken while the daemon has no agent.
             fireResumeHook();
-            // Counted before `state()` reads it, so the conversation this answer
-            // describes is the one the count names.
             conversations += 1;
             send({ jsonrpc: "2.0", id, result: state() });
             break;
@@ -1171,7 +1318,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
   check("a fresh conversation starts on the agent's own mode", modeOf(), "default");
   check("and its own effort", effortOf(), "default");
 
-  // Both halves: an over-long mode id must be ignored, and an ordinary one must still move the mode.
   const modeSettle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 25));
   const widestLoggedEvent = (): number =>
     managed.log
@@ -1193,7 +1339,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
   await modeSettle();
   check("and moves it back", modeOf(), "default");
 
-  // Asserted on `sent`: a withdrawn choice replayed would be refused and then swallowed by the restore, silently.
   await managed.setMode("bypassPermissions");
   await managed.setConfigOption("verbosity", "verbose");
   check("the wide conversation takes both", [modeOf(), optionOf("verbosity")], ["bypassPermissions", "verbose"]);
@@ -1203,7 +1348,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
   check("so the mode is the new conversation's own, not one nothing accepted", modeOf(), "default");
   check("and so is the option", optionOf("verbosity"), "terse");
 
-  // Back to a narrow conversation where every value is still offered, so the restore has to fire.
   await managed.setConfigOption("effort", "default");
   await managed.setMode("acceptEdits");
   check("which takes what somebody chooses", modeOf(), "acceptEdits");
@@ -1211,15 +1355,12 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
   await managed.setConfigOption("verbosity", "normal");
   sent.length = 0;
 
-  // Fired from inside the restore, where every other guard is quiet; an array so a hook that never fired is distinguishable.
   const raced: { kind: string }[] = [];
-  // Sampled on the restore's first RPC, after `onStarted` and before the mode is put back.
   const duringRestore: string[] = [];
   restoreHook = () => {
     duringRestore.push(modeOf(), optionOf("verbosity"));
     void managed.setMode("default").then((result) => void raced.push(result));
   };
-  // The opposite mistake: while there is no agent the snapshot must not offer controls a client could tap onto a 409.
   const duringStop: string[] = [];
   resumeHook = () => {
     const snap = managed.snapshot();
@@ -1243,29 +1384,24 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
     duringRestore[1] ?? "<the hook never fired>",
     "normal",
   );
-  // `doStop` keeps the controls for a revivable reason, so the snapshot serves them through the restart; a choice made mid-restart is refused as busy.
   check(
     "the window with no agent no longer reports none: the strip does not blink",
     duringStop.slice(0, 2),
     ["acceptEdits", "2"],
   );
   check("which is the state it is drawn over", duringStop[2] ?? "<the hook never fired>", "starting");
-  // The totality form: catches a fan-out added between `onStarted` and the release that bypasses the snapshot.
   check("and no frame anywhere in the restart carries the fresh agent's own mode", frames.includes("default"), false);
   check(
     "a mode chosen while the agent is restarting is refused",
     raced[0]?.kind ?? "<the hook never fired>",
     "busy",
   );
-  // Deliberately weak: a refusal and a silent revert read the same here, so the rule rests on the caller's own answer above.
   check("and the mode is the one chosen before the restart either way", modeOf(), "acceptEdits");
-  // The positive path: the restore loop must actually reach `setConfigOption`.
   check("a value the new conversation still offers is put back", sent.includes("effort=high"), true);
   check("and so is one on a control that lost a *different* choice", sent.includes("verbosity=normal"), true);
   check("and so is the mode", sent.includes("mode=acceptEdits"), true);
   check("turning ultracode on is accepted", toggled.kind, "ok");
   check("and the mode somebody chose survives the restart it causes", modeOf(), "acceptEdits");
-  // Read off the call's own returned snapshot: the restore is awaited inside `applyUltracode`.
   check(
     "and it is in the answer the caller already has",
     toggled.kind === "ok" ? (toggled.config?.modes?.current ?? "<none>") : "<not ok>",
@@ -1277,7 +1413,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
   check("turning it off keeps the mode too", modeOf(), "acceptEdits");
 
   {
-    // A message during a restart waits at the route: `ManagedSession.prompt` is synchronous by contract, so the wait cannot live there.
     const { app } = createApp({
       registry: modalRegistry,
       verifier,
@@ -1298,7 +1433,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
     const sessionSaid: string[] = [];
     const inFlight: Promise<Response>[] = [];
     restoreHook = () => {
-      // Must stay a refusal: waiting here would put an await before the assignment the route's 409 depends on.
       sessionSaid.push(managed.prompt("during").kind);
       inFlight.push(send("during the restart"));
     };
@@ -1310,7 +1444,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
   }
 
   {
-    // The reported path (Q2.234): ultracode back to a level restarts the agent, and the panel's finished rows came back empty.
     const listed = (): string[][] => managed.snapshot().backgroundTasks.map((task) => [task.id, task.state]);
     check("ultracode is on going in", effortOf(), "ultracode");
     modalHook.emit({ sessionUpdate: "async_task_spawned", asyncTaskId: "wf_1", name: "map", taskType: "workflow", description: "", showInTranscript: false, canStop: true });
@@ -1327,8 +1460,6 @@ process.stdout.write("\nthe mode a person chose, across the restart a setting ca
 
 process.stdout.write("\ntwo config changes at once\n");
 {
-  // `Session.updateConfig` replaces the option list wholesale, so overlapping changes must be serialized or a stale complete list wins.
-  // The first answer is held, not timed, so the test decides the ordering.
   const acp = await import("@agentclientprotocol/sdk");
   const seen: string[] = [];
   const held: (() => void)[] = [];
@@ -1373,7 +1504,6 @@ process.stdout.write("\ntwo config changes at once\n");
           case acp.methods.agent.session.setConfigOption: {
             const configId = String(params["configId"]);
             seen.push(`${configId}=${String(params["value"])}`);
-            // Applied on arrival and answered now, so a held answer is a stale complete list.
             state[configId] = String(params["value"]);
             const reply = { jsonrpc: "2.0", id, result: { configOptions: options() } };
             if (holdNext) {
@@ -1435,7 +1565,6 @@ process.stdout.write("\ntwo config changes at once\n");
   check("both are then applied, in the order they were made", seen, ["a=X", "b=Y"]);
   check("and neither is lost to the other's answer", [valueOf("a"), valueOf("b")], ["X", "Y"]);
 
-  // `configChain` swallows every outcome: a rejected tail would end that control for the session's life.
   const refused = await managed.setConfigOption("a", "nonexistent");
   check("an invalid value is refused without stopping the queue", refused.kind, "invalid_value");
   const after = await managed.setConfigOption("b", "X");
@@ -1444,8 +1573,6 @@ process.stdout.write("\ntwo config changes at once\n");
 
   await pairRegistry.shutdown();
 }
-
-// The poll cuts a long choice list; that is safe only because the picker is drawn from the snapshot and the single-session read answers in full.
 
 process.stdout.write("\na long model list, cut and whole\n");
 {
@@ -1456,7 +1583,6 @@ process.stdout.write("\na long model list, cut and whole\n");
     const toAgent = new PassThrough();
     const toClient = new PassThrough();
     const send = (message: unknown): void => void toClient.write(`${JSON.stringify(message)}\n`);
-    // The selected value sits past the cut on purpose: every screen names the session from it.
     const options = () => [
       {
         id: "model",
@@ -1544,7 +1670,6 @@ process.stdout.write("\na long model list, cut and whole\n");
   check("and is still what the control is set to", String(polled?.value), `m${MANY - 1}`);
 
   check("the single-session read is whole", whole?.choices.length ?? -1, MANY);
-  // Not flagged, or a picker drawing the whole list would still say rows are missing.
   check("and is not flagged as cut", whole?.truncated ?? false, false);
   check("both reads agree about the value", String(whole?.value), String(polled?.value));
 
@@ -1560,7 +1685,6 @@ process.stdout.write("\na config list nothing bounded\n");
   const published: { options: () => unknown[]; modes: unknown } = { options: () => [], modes: null };
 
   const hostileOptions = (): unknown[] => [
-    // Dropped whole: the id round-trips, so a clipped one names no control.
     {
       id: "i".repeat(HUGE),
       name: "Unreachable",
@@ -1570,7 +1694,6 @@ process.stdout.write("\na config list nothing bounded\n");
       currentValue: "a",
       options: [{ value: "a", name: "A", description: null }],
     },
-    // Kept, with the 2 MB choice dropped and the rest cut; the selected value sits past the cut on purpose.
     {
       id: "model",
       name: "N".repeat(HUGE),
@@ -1589,7 +1712,6 @@ process.stdout.write("\na config list nothing bounded\n");
     },
   ];
 
-  // The largest real list, 362 models with prose: the `MAX_CONFIG_BYTES` backstop must pass it whole and unflagged.
   const realOptions = (): unknown[] => [
     {
       id: "model",
@@ -1671,7 +1793,6 @@ process.stdout.write("\na config list nothing bounded\n");
   }
 
   published.options = hostileOptions;
-  // Refused whole: a mode state with nothing selected draws blank.
   published.modes = {
     currentModeId: "c".repeat(HUGE),
     availableModes: [{ id: "default", name: "Default", description: null }],
@@ -1686,7 +1807,6 @@ process.stdout.write("\na config list nothing bounded\n");
   check("the option beside it survives", model?.id, "model");
   check("its name is clipped rather than dropped — it is a label, not an id", (model?.name.length ?? 0) <= 256, true);
   check("so is its category", (model?.category?.length ?? 0) <= 256, true);
-  // A dropped choice and a cut list both set `truncated`, so a picker never silently offers less than the agent supports.
   check("the 2 MB choice value is gone", model?.choices.some((one) => one.value.length > 256) ?? true, false);
   check("and the list is cut", (model?.choices.length ?? 0) < CHOICES, true);
   check("and says so", model?.truncated, true);
@@ -1715,7 +1835,6 @@ process.stdout.write("\na config list nothing bounded\n");
   const realModel = real.snapshot({ fullConfig: true }).agentConfig?.options[0];
   check("the largest real model list comes through whole", realModel?.choices.length ?? -1, 362);
   check("and is not flagged as cut", realModel?.truncated ?? false, false);
-  // Weighed as published: the fixture must be past 128 KiB, or the checks above would pass over a list the old bound also carried.
   const realBytes = Buffer.byteLength(JSON.stringify(realOptions()), "utf8");
   report(
     "and the list it came through is past the 128 KiB the first draft used",
@@ -1727,13 +1846,10 @@ process.stdout.write("\na config list nothing bounded\n");
 
 process.stdout.write("\nwhich events can still be too big for one WebSocket message\n");
 {
-  // Labels come from a comment-stripped copy of the `SessionEvent` union and are differenced against the fixtures both ways.
-  // Each fixture is the largest event this driver knows how to build, not a proof that no larger one exists.
   const source = await readFile(new URL("../src/events.ts", import.meta.url), "utf8");
   const bare = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   const unionAt = bare.indexOf("export type SessionEvent =");
   const unionEnd = unionAt < 0 ? -1 : bare.indexOf(";", unionAt);
-  // Both ends guarded: a negative `indexOf` makes `slice` widen the window instead of emptying it.
   if (unionAt < 0 || unionEnd < 0) throw new Error("could not find the SessionEvent union in src/events.ts");
   const members = bare
     .slice(unionAt, unionEnd)
@@ -1757,7 +1873,6 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
   const BIG = "x".repeat(2_000_000);
   const by: AnswerResolvedBy = "client";
   const fixtures: Record<string, SessionEvent> = {
-    // Clipped to `maxBytes`, so the size of the field cannot matter.
     text: { type: "text", role: "agent", thought: false, text: BIG, messageId: null },
     prompt: { type: "prompt", text: BIG, attachments: null, from: null },
     agent_log: { type: "agent_log", line: BIG },
@@ -1770,14 +1885,11 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
       title: BIG,
       kind: "other",
       status: "pending",
-      // `cutLocations` slices to 32 and clips each path, so the count is bounded
-      // here rather than at ingest.
       locations: Array.from({ length: 5_000 }, () => ({ path: BIG, line: 1 })),
       rawInput: { blob: BIG },
       parentToolCallId: null,
       subagent: false,
     },
-    // Built at what `toolOutput` can emit: one budget spans the array, so this is the thinnest array it can produce.
     tool_call_update: {
       type: "tool_call_update",
       toolCallId: "t",
@@ -1790,7 +1902,6 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
       parentToolCallId: null,
       backgrounded: false,
     },
-    // `MAX_ELICITATION_MESSAGE_CHARS` and the form caps, at their ceilings.
     elicitation_request: { type: "elicitation_request", elicitationId: "e", toolCallId: null, message: "q".repeat(4 * 1024) },
     elicitation_resolved: {
       type: "elicitation_resolved",
@@ -1801,8 +1912,6 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
       answers: Array.from({ length: 24 }, () => ({ key: "k", label: "l", value: "v".repeat(512) })),
       by,
     },
-    // `MAX_PERMISSION_SNAPSHOT_BYTES` and `MAX_PERMISSION_OPTIONS` at ingest; the
-    // title is clipped by the arm on top of that.
     permission_request: {
       type: "permission_request",
       permissionId: "p",
@@ -1820,7 +1929,6 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
       optionId: "o",
       by,
     },
-    // Daemon-minted from fixed push sites in `worktree.ts`, so the count is bounded by this repository's own code.
     workspace: {
       type: "workspace",
       mode: "worktree",
@@ -1834,39 +1942,22 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
     agent_config: { type: "agent_config", ...wideConfig },
     status: { type: "status", status: "idle", exit: null },
     turn_end: { type: "turn_end", stopReason: "end_turn", usage: null },
-    // The most one delivery names: every message the queue can hold, merged into one turn.
     prompt_delivered: { type: "prompt_delivered", seqs: Array.from({ length: MAX_QUEUED_PROMPTS }, (_, index) => 2 ** 40 + index) },
-    // Agent session ids are bounded nowhere: they are the routing key in `AcpClient`, and a clipped one names no conversation.
     context_cleared: { type: "context_cleared", agentSessionId: "a".repeat(600_000), previousAgentSessionId: "b".repeat(600_000) },
     session_started: { type: "session_started", agent: "claude", sessionId: BIG, agentInfo: null, modes: null },
-    // A ref is made by this daemon alone: 200 bytes of name, a 64-character id, a sniffed type.
     file_sent: { type: "file_sent", file: { uploadId: "f_0123456789abcdef", name: "n".repeat(200), mime: "image/png", bytes: 1 }, toolCallId: "t".repeat(256) },
-    // The most propose_tasks lets one call carry: its own bound is on the characters of a whole card.
-    board_proposed: { type: "board_proposed", id: "bp_1", text: "version: 1\n", revision: 0, hash: "0".repeat(64), why: "x" },
-    // The most board_apply writes: the two boards together under MAX_APPLIED_BOARD_CHARS, else no previous one at all.
-    board_applied: {
-      type: "board_applied",
-      id: "ba_1",
-      text: "t".repeat(MAX_APPLIED_BOARD_CHARS / 2),
-      revision: 2,
-      hash: "0".repeat(64),
-      previousRevision: 1,
-      previousText: "p".repeat(MAX_APPLIED_BOARD_CHARS / 2),
-      why: "w".repeat(MAX_BOARD_WHY_CHARS),
-    },
     tasks_proposed: {
       type: "tasks_proposed",
-      proposals: Array.from({ length: MAX_PROPOSALS_PER_CALL }, (_, index) => ({
+      proposals: Array.from({ length: 20 }, (_, index) => ({
         id: `tp_${index}`,
         machineId: "m".repeat(64),
         machine: "n".repeat(64),
         project: "/".repeat(256),
         agent: "claude",
         title: "t".repeat(120),
-        brief: "b".repeat(Math.floor(MAX_PROPOSAL_CHARS_PER_CALL / MAX_PROPOSALS_PER_CALL) - 400),
+        brief: "b".repeat(2_000),
       })),
     },
-    // A command is refused past MAX_RUN_COMMAND_BYTES; quotes are the worst it can carry, each doubled by JSON.
     command_run: {
       type: "command_run",
       runId: "run_0123456789abcdef",
@@ -1874,9 +1965,7 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
       fromSeq: 2 ** 40,
       by: { subject: "u".repeat(256), deviceId: "d".repeat(256) },
     },
-    // A tail is cut at MAX_RUN_TAIL_BYTES of output, and a terminal's escape byte is six once JSON spells it.
     command_exit: { type: "command_exit", runId: "run_0123456789abcdef", code: null, signal: "SIGKILL", tail: "\u001b".repeat(MAX_RUN_TAIL_BYTES) },
-    // The per-item budget floors at 64 bytes, so the arm bounds an entry and never the count.
     plan: {
       type: "plan",
       entries: Array.from({ length: 10_000 }, () => ({ content: "z".repeat(200), priority: "medium" as const, status: "pending" as const })),
@@ -1889,7 +1978,6 @@ process.stdout.write("\nwhich events can still be too big for one WebSocket mess
   check("every label on the SessionEvent union has a fixture", missing, []);
   check("and every fixture names a label that exists", extra, []);
 
-  // A claim about this repository's own unbounded fields: bounding one of them moves this list.
   const expectedOver = ["context_cleared", "plan", "session_started"];
   const over: string[] = [];
   for (const label of [...declared].sort()) {

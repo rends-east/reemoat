@@ -7,13 +7,11 @@ async function answerOf(response: Response): Promise<IdentityAnswer> {
   try {
     body = (await response.json()) as unknown;
   } catch {
-    // Not JSON: the status is the whole answer.
     body = null;
   }
   return { status: response.status, body };
 }
 
-/** The one place this daemon speaks to a sign-in provider. A redirect is refused: it would carry a code or a refresh token to an address no flow named. */
 export const REAL_IDENTITY: IdentityTransport = {
   async postForm(url, form, signal) {
     return answerOf(

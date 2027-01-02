@@ -18,7 +18,6 @@ import {
   MAX_PEER_NAME_CHARS,
   parseAddress,
   peerMessage,
-  peerName,
   peerNotice,
 } from "../src/peers/envelope.js";
 import {
@@ -45,8 +44,8 @@ import {
   REMOTE_ISOLATED,
   REMOTE_LIST_TTL_MS,
   type PeerNetwork,
+  type PeerAnswer,
 } from "../src/peers/hub.js";
-import type { PeerAnswer } from "../src/peers/channel.js";
 import { SqliteMachineSettingsStore, SqlitePeerLinkStore, SqlitePeerOutboxStore, type PeerLink } from "../src/store/sqlite.js";
 import { PeerMcpEndpoint } from "../src/peers/mcp.js";
 import { policyFromBody } from "../src/peers/links.js";
@@ -55,14 +54,24 @@ import { tmp } from "./tmp.js";
 import { check, report as timed } from "./daemoncheck.env.js";
 import { users, now, tokenFor, tokenWith, verifier, credentials, signedClaims, stubAgentConfig } from "./daemoncheck.fixtures.js";
 
-// claude's stub steers and kimi's does not, so both mid-turn doors are driven; both advertise an http MCP client.
+const promptsOf = (managed: ManagedSession): PromptEvent[] =>
+  managed.log
+    .read(0, 10_000, 1 << 24)
+    .map((stored) => stored.event)
+    .filter((event): event is PromptEvent => event.type === "prompt");
+
+const textOf = (params: any): string =>
+  (params?.["prompt"] ?? [])
+    .filter((block: any) => block?.type === "text")
+    .map((block: any) => block.text)
+    .join("");
+
 process.stdout.write("\nmessages between agents\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
 
   interface Agent {
     readonly prompts: string[];
-    /** The same prompts block by block, so a note sent beside the words is told apart from them. */
     readonly promptBlocks: string[][];
     readonly steers: string[];
     mcpServers: any[];
@@ -71,7 +80,6 @@ process.stdout.write("\nmessages between agents\n");
     finish: () => void;
     send: (message: unknown) => void;
   }
-  /** Keyed by the ACP session id the stub hands out, which the session reports as agentSessionId. */
   const agents = new Map<string, Agent>();
   let launched = 0;
 
@@ -90,11 +98,6 @@ process.stdout.write("\nmessages between agents\n");
         if (line.trim().length === 0) continue;
         const message = JSON.parse(line) as Record<string, any>;
         const id = message["id"];
-        const textOf = (params: any): string =>
-          (params?.["prompt"] ?? [])
-            .filter((block: any) => block?.type === "text")
-            .map((block: any) => block.text)
-            .join("");
         switch (message["method"]) {
           case acp.methods.agent.initialize:
             send({
@@ -190,7 +193,6 @@ process.stdout.write("\nmessages between agents\n");
 
   let clock = now;
   const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new PeerRuntime(), null);
-  // This fixture opens more sessions than one burst; how fast sessions may be created is restart-and-resume's subject.
   registry.setSessionLimits({ burst: SESSION_CREATE_BURST * 2 });
   const hub = new PeerHub({ registry, enabled: true, now: () => clock, noticeWaits: { background: 250, settle: 120 } });
   const endpoint = await PeerMcpEndpoint.listen(hub);
@@ -207,17 +209,11 @@ process.stdout.write("\nmessages between agents\n");
 
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 40));
   const agentOf = (managed: ManagedSession): Agent => agents.get(managed.agentSessionId ?? "")!;
-  /** A bearer minted here rather than handed to a stub, which the test then speaks with. */
   const reissued = new Map<string, string>();
   const bearerOf = (managed: ManagedSession): string =>
     reissued.get(managed.id) ??
     agentOf(managed).mcpServers[0]?.headers?.find((h: any) => h.name === "Authorization")?.value ??
     "";
-  const promptsOf = (managed: ManagedSession): PromptEvent[] =>
-    managed.log
-      .read(0, 10_000, 1 << 24)
-      .map((stored) => stored.event)
-      .filter((event): event is PromptEvent => event.type === "prompt");
   const errorsOf = (managed: ManagedSession): string[] =>
     managed.log
       .read(0, 10_000, 1 << 24)
@@ -263,7 +259,6 @@ process.stdout.write("\nmessages between agents\n");
     return { status: response.status, body: (await response.json()) as any };
   };
 
-  // The nickname is the address (Q2.245); these two match their titles' slugs so the addresses below read as they always did.
   const lead = await registry.create({ agent: "claude", cwd: tmp("peer-lead-"), nickname: "lead" });
   const worker = await registry.create({ agent: "claude", cwd: tmp("peer-worker-"), nickname: "review-the-login-flow" });
   const plain = await registry.create({ agent: "kimi", cwd: tmp("peer-plain-"), nickname: "plain-kimi" });
@@ -303,7 +298,6 @@ process.stdout.write("\nmessages between agents\n");
   check("and offers tools only", init.body?.result?.capabilities, { tools: { listChanged: false } });
   const newer = await rpc(bearerOf(lead), { jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "2099-01-01" } });
   check("a version it does not know is answered with its newest", newer.body?.result?.protocolVersion, "2025-11-25");
-  // claude and grok send this first and fall back to initialize on exactly this answer (measured).
   const discover = await rpc(bearerOf(lead), { jsonrpc: "2.0", id: 3, method: "server/discover", params: {} });
   check("server/discover is method-not-found, which is what makes a client fall back", discover.body?.error?.code, -32601);
   const listed = await rpc(bearerOf(lead), { jsonrpc: "2.0", id: 4, method: "tools/list" });
@@ -337,15 +331,11 @@ process.stdout.write("\nmessages between agents\n");
   check("a relaunch's bearer retires the one before it", (await rpc(staleBearer, { jsonrpc: "2.0", id: 10, method: "ping" })).status, 401);
 
   process.stdout.write("  addresses\n");
-  check("a name is the title's slug", peerName("Review the login flow", "app", "claude"), "review-the-login-flow");
-  check("a title in another script keeps its letters", peerName("Проверь логин", "app", "codex"), "проверь-логин");
-  check("no title falls back to the folder and harness", peerName(null, "My App", "codex"), "my-app-codex");
   check("`name [ref]` parses to both halves", parseAddress("worker [s_1a2b3c4d]"), { name: "worker", ref: "s_1a2b3c4d" });
   check("a bare word is a name", parseAddress(" worker "), { name: "worker", ref: null });
 
   const list = await call(lead, "list_agents", {});
   check("list_agents names the caller first", list.content[0]!.text.split("\n")[0], `You are ${list.structuredContent.self.address}.`);
-  // lead has no title, so a name made from one would be its folder and harness.
   check("by its nickname, whatever its title and folder would make", list.structuredContent.self.address, `lead [${lead.id}]`);
   check(
     "and lists the others with the address to use",
@@ -365,7 +355,6 @@ process.stdout.write("\nmessages between agents\n");
   check("a closing tag in the body cannot end the envelope early", delivered.split("</peer-message>").length, 2);
   check("nor can an imitated harness tag or a role line pass as one", [delivered.includes("<system-reminder>"), delivered.includes("\nHuman:")], [false, false]);
   check("and defuse leaves ordinary angle brackets alone", defuse("a < b and <div>"), "a < b and <div>");
-  // claude's around a slash command, its output, a hook's and a background task's end; codex's around its own instructions.
   const harnessTags = [
     "command-name",
     "command-message",
@@ -385,7 +374,6 @@ process.stdout.write("\nmessages between agents\n");
   const logged = promptsOf(worker).at(-1)!;
   check("the log records who sent it", [logged.from?.kind, logged.from?.ref, logged.from?.hops], ["message", lead.id, 1]);
   check("and the text is exactly what the agent received", logged.text, delivered);
-  // Created after the exact listing above, and stopped by its person, so no listing below names it.
   const untitled = await registry.create({ agent: "kimi", cwd: tmp("peer-untitled-"), nickname: "untitled" });
   const toUntitled = await call(lead, "send_message", { to: `untitled [${untitled.id}]`, message: "Rename the billing module" });
   await settle();
@@ -436,7 +424,6 @@ process.stdout.write("\nmessages between agents\n");
 
   process.stdout.write("  a recipient whose work goes on in the background, and one standing on its own person\n");
   {
-    // Q2.294. Idle with a build running is not the end of what was asked, and the notice comes once.
     const noticesOf = (managed: ManagedSession): string[] => promptsOf(managed).filter((one) => one.from?.kind === "notice").map((one) => one.text);
     const edge = (managed: ManagedSession, update: Record<string, unknown>): void =>
       agentOf(managed).send({ jsonrpc: "2.0", method: acp.methods.client.session.update, params: { sessionId: managed.agentSessionId, update } });
@@ -531,7 +518,6 @@ process.stdout.write("\nmessages between agents\n");
     [2, true],
   );
   {
-    // Q2.285: one marker for the merged turn, naming every message in it, so a client draws all four where it began.
     const stored = plain.log.read(0, 10_000, 1 << 24);
     const parts = stored.filter((one) => one.event.type === "prompt" && /part [0-3]/.test(one.event.text)).map((one) => one.seq);
     const marks = stored.flatMap((one) => (one.event.type === "prompt_delivered" ? [one.event.seqs] : []));
@@ -593,8 +579,6 @@ process.stdout.write("\nmessages between agents\n");
     agentOf(budget).finish();
     await settle();
   }
-  // The last turn of the budget is an idle notice's, so the refusal below holds only if notices count.
-  // Its own target, since a notice carries its sender's depth and worker's is at the limit by now.
   const notifier = await registry.create({ agent: "kimi", cwd: tmp("peer-notifier-"), nickname: "notifier" });
   const notifierAddress = `notifier [${notifier.id}]`;
   const watchOnce = await hub.send(budget.id, { to: notifierAddress, message: "tell me when the budget is spent", notify: true });
@@ -665,7 +649,7 @@ process.stdout.write("\nmessages between agents\n");
   linkDb.exec(readFileSync(new URL("../src/store/schema.sql", import.meta.url), "utf8"));
   const linkStore = new SqlitePeerLinkStore(linkDb);
   const sent: { link: string; method: string; path: string; body: any }[] = [];
-  let answerWith: (path: string, body: any) => PeerAnswer = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  let answerWith: (path: string, body: any) => PeerAnswer = () => ({ ok: false, status: 503, code: "no_tunnel" });
   const network: PeerNetwork = {
     links: () => linkStore.list(),
     request: async (link, request) => {
@@ -754,7 +738,6 @@ process.stdout.write("\nmessages between agents\n");
     [emptyThere.body?.code, emptyThere.body?.message, oversizedThere.body?.code],
     ["bad_request", "message is empty", "too_large"],
   );
-  // A full bucket, so the count below is the burst and nothing the checks above spent.
   clock += PEER_LINK_BURST * PEER_LINK_REFILL_MS;
   const flood: string[] = [];
   for (let i = 0; i < PEER_LINK_BURST + 1; i += 1) {
@@ -836,7 +819,7 @@ process.stdout.write("\nmessages between agents\n");
   clock += PEER_SEND_REFILL_MS;
   const old = await linkedHub.send(lead.id, { to: "planner [m_other/s_remote1]", message: "hello?", notify: false });
   check("a daemon without the routes is named too old", old.ok ? null : old.code, "peer_too_old");
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const gone = await linkedHub.send(lead.id, { to: "planner [m_other/s_remote1]", message: "still there?", notify: false });
   check("a machine that is off is offline, not an error of the message", gone.ok ? null : gone.code, "offline");
@@ -846,7 +829,7 @@ process.stdout.write("\nmessages between agents\n");
   const outbox = new SqlitePeerOutboxStore(linkDb);
   const holding = new PeerHub({ registry, enabled: true, network, outbox, now: () => clock });
   const toPlanner = { to: "planner [m_other/s_remote1]", notify: false };
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const held = await holding.send(lead.id, { ...toPlanner, message: "when you are back, rerun it" });
   check("a message for a machine that is off is held, not refused", [held.ok, held.ok ? held.delivery : null, outbox.count()], [true, "pending", 1]);
@@ -863,7 +846,7 @@ process.stdout.write("\nmessages between agents\n");
   check("once it answers, it is delivered and gone", outbox.count(), 0);
   check("as the same message, so its daemon can tell a retry from a second one", lastTry?.id, firstTry?.id);
 
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   await holding.send(lead.id, { ...toPlanner, message: "this one will be turned away" });
   answerWith = () => ({ ok: true, status: 200, body: { ok: false, code: "recipient_paused", message: "it is paused" } });
@@ -880,7 +863,7 @@ process.stdout.write("\nmessages between agents\n");
   agentOf(lead).finish();
   await settle();
 
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   await holding.send(lead.id, { ...toPlanner, message: "this one waits for ever" });
   clock += OUTBOX_TTL_MS;
@@ -996,12 +979,12 @@ process.stdout.write("\nmessages between agents\n");
   check(
     "nothing pushed yet reads as on, at zero: what every machine was before the switch",
     guarded.messagingState(),
-    { policy: true, isolated: false, env: true, policyAt: 0, tasks: true },
+    { policy: true, isolated: false, env: true, policyAt: 0 },
   );
   const firstPush = await askGuard(owner, "PUT", "/peers/links", { links: [guardLink], messaging: true, policyAt: 50 });
   check("the app's push carries the policy, and the answer says what is in force", [firstPush.status, firstPush.body?.messaging], [
     200,
-    { policy: true, isolated: false, env: true, policyAt: 50, tasks: true },
+    { policy: true, isolated: false, env: true, policyAt: 50 },
   ]);
   check(
     "and nothing reads the links back any more: the screen that did is gone (Q3.676)",
@@ -1018,7 +1001,7 @@ process.stdout.write("\nmessages between agents\n");
   await settle();
   clock += PEER_SEND_REFILL_MS;
   const waiting = await guarded.send(lead.id, { to: plainAddress, message: "queued behind the job", notify: false });
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const pending = await guarded.send(lead.id, { to: "planner [m_other/s_remote1]", message: "held for later", notify: false });
   check(
@@ -1030,7 +1013,7 @@ process.stdout.write("\nmessages between agents\n");
   const leadPromptsBeforeOff = agentOf(lead).prompts.length;
   const plainPromptsBeforeOff = agentOf(plain).prompts.length;
   const switchedOff = await askGuard(owner, "PUT", "/peers/links", { links: [guardLink], messaging: false, policyAt: 100 });
-  check("switched off by the owner's app", [switchedOff.status, switchedOff.body?.messaging], [200, { policy: false, isolated: false, env: true, policyAt: 100, tasks: true }]);
+  check("switched off by the owner's app", [switchedOff.status, switchedOff.body?.messaging], [200, { policy: false, isolated: false, env: true, policyAt: 100 }]);
   check(
     "what was held for another machine is dropped, and its sender told in one line",
     [guardOutbox.count(), errorsOf(lead).some((m) => m.includes("was not sent: agent messaging was switched off"))],
@@ -1061,7 +1044,6 @@ process.stdout.write("\nmessages between agents\n");
     MACHINE_MESSAGING_OFF,
   );
   check("the bearer still answers rather than 401, which a client would read as a sign-in", await pingGuarded(leadBearer), 200);
-  // No upload store behind this registry, so no send_file keeps the server in place (Q2.252).
   check("a launch while off is handed no tools", guarded.mcpServersFor(worker.id, { http: true }), []);
   check("and the process it replaced loses its bearer all the same", await pingGuarded(workerBearer), 401);
   check("nothing here is listed, to this machine's agents or anybody's", guarded.localRows(), []);
@@ -1096,7 +1078,7 @@ process.stdout.write("\nmessages between agents\n");
   check(
     "a restarted daemon reads the policy back",
     new PeerHub({ registry, enabled: true, policy: settingsStore }).messagingState(),
-    { policy: false, isolated: false, env: true, policyAt: 100, tasks: true },
+    { policy: false, isolated: false, env: true, policyAt: 100 },
   );
   check(
     "and PATCH /settings, which a shared machine's grant reaches, cannot name it",
@@ -1113,13 +1095,13 @@ process.stdout.write("\nmessages between agents\n");
   check(
     "an older delivery does not turn it back on, and its links are still taken",
     [stale.status, stale.body?.messaging, guardLinks.list().length],
-    [200, { policy: false, isolated: false, env: true, policyAt: 100, tasks: true }, 0],
+    [200, { policy: false, isolated: false, env: true, policyAt: 100 }, 0],
   );
   const unsaid = await askGuard(owner, "PUT", "/peers/links", { links: [guardLink] });
   check(
     "an app that says nothing about the policy leaves it alone",
     [unsaid.body?.messaging, guardLinks.list().length],
-    [{ policy: false, isolated: false, env: true, policyAt: 100, tasks: true }, 1],
+    [{ policy: false, isolated: false, env: true, policyAt: 100 }, 1],
   );
   check(
     "a policy that is not a boolean is refused",
@@ -1134,7 +1116,7 @@ process.stdout.write("\nmessages between agents\n");
   check("and a refused body changed nothing", [guarded.allowed, guardLinks.list().length], [false, 1]);
 
   const backOn = await askGuard(owner, "PUT", "/peers/links", { links: [guardLink], messaging: true, policyAt: 200 });
-  check("a newer delivery turns it back on", [backOn.body?.messaging, guarded.allowed], [{ policy: true, isolated: false, env: true, policyAt: 200, tasks: true }, true]);
+  check("a newer delivery turns it back on", [backOn.body?.messaging, guarded.allowed], [{ policy: true, isolated: false, env: true, policyAt: 200 }, true]);
   const relisted = await callGuarded(leadBearer, "list_agents", {});
   check(
     "and the bearer an agent already held works again, with no restart",
@@ -1148,7 +1130,7 @@ process.stdout.write("\nmessages between agents\n");
   check(
     "REEMOAT_PEER_MESSAGES=off is a ceiling a delivered on does not lift",
     [ceiling.allowed, ceiling.messagingState(), ceiling.mcpServersFor(lead.id, { http: true })],
-    [false, { policy: true, isolated: false, env: false, policyAt: 500, tasks: true }, []],
+    [false, { policy: true, isolated: false, env: false, policyAt: 500 }, []],
   );
 
   const plainBearer = mint(plain);
@@ -1157,7 +1139,7 @@ process.stdout.write("\nmessages between agents\n");
   await settle();
   clock += PEER_SEND_REFILL_MS;
   const queuedForPlain = await guarded.send(lead.id, { to: plainAddress, message: "for plain, queued", notify: true });
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const heldByPlain = await guarded.send(plain.id, { to: "planner [m_other/s_remote1]", message: "from plain, held", notify: false });
   check(
@@ -1264,7 +1246,7 @@ process.stdout.write("\nmessages between agents\n");
   answerWith = () => {
     midPass += 1;
     plain.setMeta({ peerMessages: false });
-    return { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    return { ok: false, status: 503, code: "no_tunnel" };
   };
   clock += OUTBOX_RETRY_MIN_MS;
   await guarded.pumpOutbox();
@@ -1298,7 +1280,7 @@ process.stdout.write("\nmessages between agents\n");
   clock += PEER_SEND_REFILL_MS;
   const expectingAbroad = await guarded.send(isoA.id, { to: abroad, message: "tell me when that is done", notify: true });
   const listedBefore = await callGuarded(isoABearer, "list_agents", {});
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_SEND_REFILL_MS;
   const heldAbroad = await guarded.send(isoA.id, { to: abroad, message: "held while it is away", notify: false });
   check(
@@ -1319,7 +1301,7 @@ process.stdout.write("\nmessages between agents\n");
   check(
     "isolated by the owner's app, and still on",
     [isolated.status, isolated.body?.messaging, guarded.allowed, guarded.reachesOthers],
-    [200, { policy: true, isolated: true, env: true, policyAt: 300, tasks: true }, true, false],
+    [200, { policy: true, isolated: true, env: true, policyAt: 300 }, true, false],
   );
   check(
     "what it held for another machine is dropped, its sender told in one line",
@@ -1414,7 +1396,6 @@ process.stdout.write("\nmessages between agents\n");
     return path === "/peer/agents" ? remoteRowsAnswer : acceptedThere;
   };
   clock += PEER_SEND_REFILL_MS;
-  // A bare name, since only a bare name waits on the listings; a qualified address fetches none.
   const isolatedWhileResolving = await guarded.send(isoA.id, { to: "planner", message: "isolated while I looked", notify: false });
   check(
     "isolated while a send was looking the session up, it goes no further",
@@ -1425,7 +1406,7 @@ process.stdout.write("\nmessages between agents\n");
   clock += REMOTE_LIST_TTL_MS;
   answerWith = (path) => {
     if (path === "/peer/messages") guarded.setPolicy({ isolated: true, at: 430 });
-    return path === "/peer/agents" ? remoteRowsAnswer : { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    return path === "/peer/agents" ? remoteRowsAnswer : { ok: false, status: 503, code: "no_tunnel" };
   };
   clock += PEER_SEND_REFILL_MS;
   const isolatedWhileSending = await guarded.send(isoA.id, { to: abroad, message: "isolated while it was away", notify: false });
@@ -1463,17 +1444,17 @@ process.stdout.write("\nmessages between agents\n");
   check(
     "a restarted daemon reads isolation back",
     [reIsolated.body?.messaging?.isolated, new PeerHub({ registry, enabled: true, policy: settingsStore }).messagingState()],
-    [true, { policy: true, isolated: true, env: true, policyAt: 500, tasks: true }],
+    [true, { policy: true, isolated: true, env: true, policyAt: 500 }],
   );
   const saysNothingOfIt = await pushIso({ messaging: false, policyAt: 600 });
-  check("an app that says nothing of isolation leaves it alone", saysNothingOfIt.body?.messaging, { policy: false, isolated: true, env: true, policyAt: 600, tasks: true });
+  check("an app that says nothing of isolation leaves it alone", saysNothingOfIt.body?.messaging, { policy: false, isolated: true, env: true, policyAt: 600 });
   const onlyIsolation = await pushIso({ isolated: false, policyAt: 700 });
-  check("and one that says only that leaves the switch alone", onlyIsolation.body?.messaging, { policy: false, isolated: false, env: true, policyAt: 700, tasks: true });
+  check("and one that says only that leaves the switch alone", onlyIsolation.body?.messaging, { policy: false, isolated: false, env: true, policyAt: 700 });
   const staleIsolation = await askGuard(owner, "PUT", "/peers/links", { links: [], messaging: true, isolated: true, policyAt: 650 });
   check(
     "an older delivery changes neither flag, and its links are still taken",
     [staleIsolation.body?.messaging, guardLinks.list().length],
-    [{ policy: false, isolated: false, env: true, policyAt: 700, tasks: true }, 0],
+    [{ policy: false, isolated: false, env: true, policyAt: 700 }, 0],
   );
   await askGuard(owner, "PUT", "/peers/links", { links: [guardLink] });
   check("isolation that is not a boolean is refused", (await pushIso({ isolated: "yes", policyAt: 800 })).status, 400);
@@ -1489,13 +1470,13 @@ process.stdout.write("\nmessages between agents\n");
   check(
     "a policy stored before isolation existed reads as not isolated",
     new PeerHub({ registry, enabled: true, policy: olderStore }).messagingState(),
-    { policy: false, isolated: false, env: true, policyAt: 42, tasks: true },
+    { policy: false, isolated: false, env: true, policyAt: 42 },
   );
   olderStore.writePolicy("peerMessagesPolicy", JSON.stringify({ on: false, isolated: "yes", at: 42 }));
   check(
     "and one it cannot read is unset, never half read",
     new PeerHub({ registry, enabled: true, policy: olderStore }).messagingState(),
-    { policy: true, isolated: false, env: true, policyAt: 0, tasks: true },
+    { policy: true, isolated: false, env: true, policyAt: 0 },
   );
   olderDb.close();
 
@@ -1511,7 +1492,6 @@ process.stdout.write("\nmessages between agents\n");
 
   process.stdout.write("  what an address costs to read, whom it reaches, and what a name may carry into a prompt\n");
   {
-    // On a quadratic parse the first of these holds the event loop for about 26 s.
     const padded = "a" + " ".repeat(260_000) + "b";
     let slowest = 0;
     for (const to of [padded, "[" + "x".repeat(260_000), "[x".repeat(130_000) + "]"]) {
@@ -1521,7 +1501,6 @@ process.stdout.write("\nmessages between agents\n");
     }
     timed("an address is read in one pass, however it is padded", slowest < 250, `slowest ${slowest.toFixed(1)} ms`);
 
-    // One title for all three: were names still made from titles, every one of them would be `twin`.
     const twinA = await registry.create({ agent: "kimi", cwd: tmp("peer-twin-a-"), nickname: "twin-a" });
     const twinB = await registry.create({ agent: "kimi", cwd: tmp("peer-twin-b-"), nickname: "twin-b" });
     const twinStopped = await registry.create({ agent: "kimi", cwd: tmp("peer-twin-c-"), nickname: "twin" });
@@ -1550,14 +1529,13 @@ process.stdout.write("\nmessages between agents\n");
       [isContributedId(longestHarness), isContributedId(`${"p".repeat(33)}:l`), longestHarness.length],
       [true, false, MAX_PEER_HARNESS_CHARS],
     );
-    const longestName = peerName(null, "f".repeat(40), longestHarness);
+    const longestName = `${"f".repeat(MAX_PEER_NAME_CHARS)}-${longestHarness}`;
     check("the longest name a daemon makes is one it takes", [longestName.length, isPeerName(longestName)], [MAX_PEER_NAME_CHARS + 1 + MAX_PEER_HARNESS_CHARS, true]);
     check(
       "and the address naming it on another machine is inside the bound",
       address(longestName, `m_${"0".repeat(16)}/s_${"0".repeat(8)}`).length <= MAX_PEER_ADDRESS_CHARS,
       true,
     );
-    check("a title cut inside a surrogate pair still makes a name", isPeerName(peerName(`a${"𝐀".repeat(20)}`, "app", "claude")), true);
 
     let links: PeerLink[] = [
       {
@@ -1673,7 +1651,6 @@ process.stdout.write("\nmessages between agents\n");
       true,
     );
 
-    // A nickname is unique on its machine, so only another machine can share one (Q2.245).
     rowsThere = [row("twin-a", "s_twin_a"), row("twin", "s_twin")];
     clock += REMOTE_LIST_TTL_MS;
     const fromPlain = await names.send(plain.id, { to: "twin-a", message: "which of you?", notify: false });
@@ -1735,7 +1712,7 @@ process.stdout.write("\nmessages between agents\n");
     onListing = () => {};
 
     const listingsSoFar = (): number => asked.filter((path) => path === "/peer/agents").length;
-    listingThere = { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    listingThere = { ok: false, status: 503, code: "no_tunnel" };
     clock += REMOTE_LIST_TTL_MS;
     const twinAPrompts = agentOf(twinA).prompts.length;
     const unsure = await names.send(twinB.id, { to: "twin-a", message: "only if it is you", notify: false });
@@ -1795,7 +1772,6 @@ process.stdout.write("\nmessages between agents\n");
     const { hostGit } = await import("../src/git.js");
     const { memoryPluginData } = await import("./daemoncheck.fixtures.js");
 
-    // Its own registry, so a launch can be held open and the whole of it shut down at the end.
     let launchGate: Promise<void> | null = null;
     const outs: PassThrough[] = [];
     class HeldRuntime extends PeerRuntime {
@@ -1944,7 +1920,6 @@ process.stdout.write("\nmessages between agents\n");
     clock += PEER_SEND_REFILL_MS;
     const behind = await heldHub.send(asker.id, { to: at(restarted), message: "then this", notify: true });
     await settle();
-    // The shape of an expired credential mid-turn: onAgentUnusable restarts the agent, stopping it config_changed on the way.
     const failing = agentOf(restarted).held;
     agentOf(restarted).held = null;
     restartedOut.write(
@@ -2171,7 +2146,6 @@ process.stdout.write("\nmessages between agents\n");
       [noted(`${unknownNames} @lead`), noted(`${unknownNames.split(" ").slice(1).join(" ")} @lead`)],
       [false, true],
     );
-    // A hub that minted this session no bearer stands for an agent without the tools.
     const toolless = new PeerHub({ registry, enabled: true, now: () => clock });
     const switchedOff = new PeerHub({ registry, enabled: false, now: () => clock });
     check(
@@ -2250,7 +2224,7 @@ process.stdout.write("\nmessages between agents\n");
       [remoteNote?.mentions, remoteNote?.text.includes('titled "Plan the rollout": codex in the folder app on the machine studio'), listings],
       [[{ name: "planner", ref: "m_other/s_remote1" }], true, 1],
     );
-    listingAnswer = { ok: false, status: 503, code: "no_tunnel", relayUrl: null };
+    listingAnswer = { ok: false, status: 503, code: "no_tunnel" };
     clock += REMOTE_LIST_TTL_MS;
     const failedMenu = await warmed.mentionListing(asker.id);
     check(
@@ -2303,19 +2277,11 @@ process.stdout.write("\nmessages between agents\n");
   }
 }
 
-// Delivery semantics a retry leans on: once per message id even mid-delivery, what the outbox waits out, and what off switches off.
 process.stdout.write("\nmessages between agents: retries, the outbox and the switch\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
-  const { WebSocketServer, createWebSocketStream } = await import("ws");
-  const { createServer } = await import("node:http");
-  const { generateStaticKey, localStaticKey } = await import("@reemoat/protocol");
-  const { PEER_CHANNEL_PATH, peerRequest } = await import("../src/peers/channel.js");
   const { OUTBOX_RETRY_MAX_MS } = await import("../src/peers/hub.js");
-  const { serveSecureSession } = await import("../src/e2ee.js");
-  const { jwkThumbprint, x25519Jwk } = await import("../src/token.js");
 
-  /** session/resume is answered only once this settles, so a delivery to a parked session can be held in flight. */
   let resumeHeld: Promise<void> = Promise.resolve();
   const delivered: string[] = [];
   const turns: (() => void)[] = [];
@@ -2394,11 +2360,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
       await settle();
     }
   };
-  const promptsOf = (managed: ManagedSession): PromptEvent[] =>
-    managed.log
-      .read(0, 10_000, 1 << 24)
-      .map((stored) => stored.event)
-      .filter((event): event is PromptEvent => event.type === "prompt");
   const storesFor = () => {
     const db = new DatabaseSync(":memory:");
     db.exec(readFileSync(new URL("../src/store/schema.sql", import.meta.url), "utf8"));
@@ -2429,7 +2390,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
 
   process.stdout.write("  a retry that lands while the first try is still being delivered\n");
   const parked = await registry.create({ agent: "kimi", cwd: tmp("peer-retry-parked-") });
-  // A conversation with a turn in it is resumed rather than opened, and the resume is the answer the stub can hold back.
   parked.prompt("warm up");
   await settle();
   await finishTurns();
@@ -2510,9 +2470,8 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
         if (request.path === "/peer/agents") return listingOf(listed);
         const answer = receiver.receive(fromHere, JSON.parse(JSON.stringify(request.body)));
         if (!timingOut) return { ok: true, status: 200, body: await answer };
-        // This daemon stopped waiting; the delivery over there goes on.
         late.push(answer);
-        return { ok: false, status: 0, code: "timeout", relayUrl: null };
+        return { ok: false, status: 0, code: "timeout" };
       },
     },
   });
@@ -2569,7 +2528,6 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   await finishTurns();
   check("held when the first try's answer never came", [slow.ok && slow.delivery, slow.ok && slow.notify], ["pending", false]);
   timingOut = false;
-  // Held past the arming made at the send, so the notice is taken only if the duplicate re-armed it.
   clock += IDLE_SUBSCRIPTION_MS + OUTBOX_RETRY_MIN_MS;
   await sender.pumpOutbox();
   await settle();
@@ -2591,7 +2549,7 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
 
   process.stdout.write("  what is held and what is refused\n");
   const scripted = storesFor();
-  let answerWith: () => PeerAnswer = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  let answerWith: () => PeerAnswer = () => ({ ok: false, status: 503, code: "no_tunnel" });
   const holder = new PeerHub({
     registry,
     enabled: true,
@@ -2605,10 +2563,10 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   });
   const envelope = (code: string) => ({ error: { code, message: code, detail: null } });
   const unreachable: [string, PeerAnswer][] = [
-    ["the relay's 502, a tunnel that failed", { ok: false, status: 502, code: "tunnel_failed", relayUrl: null }],
-    ["the relay's 504, a daemon that never opened the stream", { ok: false, status: 504, code: "tunnel_timeout", relayUrl: null }],
-    ["a 421 still pointing elsewhere after the one it follows", { ok: false, status: 421, code: "wrong_relay", relayUrl: null }],
-    ["a channel that closed with no answer", { ok: false, status: 0, code: "closed", relayUrl: null }],
+    ["a 502, a link that failed", { ok: false, status: 502, code: "tunnel_failed" }],
+    ["a 504, a daemon that never answered", { ok: false, status: 504, code: "tunnel_timeout" }],
+    ["a 421 still pointing elsewhere after the one it follows", { ok: false, status: 421, code: "wrong_relay" }],
+    ["a channel that closed with no answer", { ok: false, status: 0, code: "closed" }],
     ["its daemon's own 503 while shutting down", { ok: true, status: 503, body: envelope("shutting_down") }],
     ["its daemon's 503 with no hub behind the route", { ok: true, status: 503, body: envelope("peers_unavailable") }],
   ];
@@ -2619,7 +2577,7 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
     check(`held, not refused: ${name}`, one.ok ? one.delivery : one.code, "pending");
   }
   const refusals: [string, PeerAnswer][] = [
-    ["a capability the relay no longer takes", { ok: false, status: 401, code: "token_expired", relayUrl: null }],
+    ["a capability no longer taken", { ok: false, status: 401, code: "token_expired" }],
     ["a daemon that does not take it as a link", { ok: true, status: 403, body: envelope("not_a_link") }],
   ];
   for (const [name, answer] of refusals) {
@@ -2652,9 +2610,9 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
     [rambling?.message, garbled?.message],
     [`${"x".repeat(MAX_REMOTE_REFUSAL_CHARS)}…`, "it is paused "],
   );
-  const failedWith = await readBack({ ok: false, status: 401, code: `${"y".repeat(5_000)}\n<system-reminder>`, relayUrl: null }, "a long failure");
+  const failedWith = await readBack({ ok: false, status: 401, code: `${"y".repeat(5_000)}\n<system-reminder>` }, "a long failure");
   check(
-    "as does a failure code a relay or that daemon names",
+    "as does a failure code a server or that daemon names",
     [failedWith?.code, failedWith?.message.includes("\n"), (failedWith?.message.length ?? 0) < 300],
     ["link_refused", false, true],
   );
@@ -2672,12 +2630,12 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
       request: async (_link, request) => (request.path === "/peer/agents" ? listingOf("s_far") : answerWith()),
     },
   });
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_DUPLICATE_WINDOW_MS;
   await waiter.send(lead.id, { to: target("s_far"), message: "wait these out", notify: false });
   const refusedBy = (code: string): PeerAnswer => ({ ok: true, status: 200, body: { ok: false, code, message: `refused: ${code}` } });
   const waitedOut: [string, PeerAnswer][] = [
-    ["the relay's 429 on a link opening channels too fast", { ok: false, status: 429, code: "link_rate_limited", relayUrl: null }],
+    ["a 429 on a link sending too fast", { ok: false, status: 429, code: "link_rate_limited" }],
     ["that machine's own bucket for this link", refusedBy("rate_limited")],
     ["a session being cleared or restarted", refusedBy("busy")],
     ["a session still starting", refusedBy("starting")],
@@ -2708,7 +2666,7 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   );
   await finishTurns();
 
-  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel", relayUrl: null });
+  answerWith = () => ({ ok: false, status: 503, code: "no_tunnel" });
   clock += PEER_DUPLICATE_WINDOW_MS;
   await waiter.send(lead.id, { to: target("s_far"), message: "turned away in words of its own", notify: false });
   answerWith = () => ({
@@ -2776,55 +2734,10 @@ process.stdout.write("\nmessages between agents: retries, the outbox and the swi
   check("and no notice is taken", await off.receiveNotice(fromThere, offNotice), false);
   off.close();
 
-  process.stdout.write("  the channel itself\n");
-  const channels = new WebSocketServer({ host: "127.0.0.1", port: 0, path: PEER_CHANNEL_PATH });
-  await new Promise<void>((resolve) => channels.once("listening", () => resolve()));
-  let onChannel: (ws: import("ws").WebSocket) => void = () => {};
-  channels.on("connection", (ws) => onChannel(ws));
-  const machineKey = generateStaticKey();
-  const deviceKey = generateStaticKey();
-  const channelTarget = {
-    relayUrl: `http://127.0.0.1:${(channels.address() as { port: number }).port}`,
-    machineKey: Buffer.from(machineKey.publicKey).toString("base64url"),
-    token: signedClaims({ lnk: "lk_channel", src: "m_other", srcl: "studio", cnf: { jkt: jwkThumbprint(x25519Jwk(deviceKey.publicKey)) } }),
-  };
-  const ask = () =>
-    peerRequest(channelTarget, localStaticKey(deviceKey.secretKey), { method: "POST", path: "/peer/messages", body: { id: "pm_c" } }, 5_000);
-
-  onChannel = (ws) => ws.once("message", () => ws.close());
-  const openedAt = Date.now();
-  const closed = await ask();
-  check(
-    "a channel that closes with no answer settles when it closes, not on the timer",
-    [closed, Date.now() - openedAt < 2_000],
-    [{ ok: false, status: 0, code: "closed", relayUrl: null }, true],
-  );
-
-  const vacant = createServer();
-  await new Promise<void>((resolve) => vacant.listen(0, "127.0.0.1", () => resolve()));
-  const vacantPort = (vacant.address() as { port: number }).port;
-  await new Promise<void>((resolve) => vacant.close(() => resolve()));
-  onChannel = (ws) =>
-    serveSecureSession({
-      stream: createWebSocketStream(ws),
-      staticKey: localStaticKey(machineKey.secretKey),
-      verifier,
-      local: { host: "127.0.0.1", port: vacantPort },
-    });
-  const failed = await ask();
-  check(
-    "a daemon's refusal keeps its own status, so a loopback that did not answer is a 502 and not a refused link",
-    failed.ok ? null : [failed.status, failed.code],
-    [502, "tunnel_failed"],
-  );
-  await new Promise<void>((resolve) => channels.close(() => resolve()));
-
   receiver.close();
   for (const managed of [lead, parked, idle]) await managed.stop();
 }
 
-// What a restart, a shutdown, a plugin's answer and a switch going off may not undo: each was a way to deliver twice, to
-// drop a message its sender was told had ended, to lift the peer bounds, or to deliver what the switch had dropped.
 process.stdout.write("\nmessages between agents: what a restart, a shutdown, a plugin and a switch may not undo\n");
 {
   const acp = await import("@agentclientprotocol/sdk");
@@ -2841,7 +2754,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
     readonly prompts: string[];
     readonly steers: string[];
     finish: () => void;
-    /** Every steer is held until the driver says what it came to. */
     answerSteer: (reply: { result: unknown } | { error: { code: number; message: string } }) => void;
   }
   const fixAgents = new Map<string, FixAgent>();
@@ -2854,11 +2766,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
     let heldPrompt: unknown = null;
     let heldSteer: unknown = null;
     let buffer = "";
-    const textOf = (params: any): string =>
-      (params?.["prompt"] ?? [])
-        .filter((block: any) => block?.type === "text")
-        .map((block: any) => block.text)
-        .join("");
     toAgent.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
       for (let nl = buffer.indexOf("\n"); nl >= 0; nl = buffer.indexOf("\n")) {
@@ -2957,11 +2864,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
   };
   const registry = new SessionRegistry(new MemoryEventStore(), null, undefined, new FixRuntime(), null);
   const agentOf = (managed: ManagedSession): FixAgent => fixAgents.get(managed.agentSessionId ?? "")!;
-  const promptsOf = (managed: ManagedSession): PromptEvent[] =>
-    managed.log
-      .read(0, 10_000, 1 << 24)
-      .map((stored) => stored.event)
-      .filter((event): event is PromptEvent => event.type === "prompt");
   const errorsOf = (managed: ManagedSession): string[] =>
     managed.log
       .read(0, 10_000, 1 << 24)
@@ -3115,7 +3017,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
     const question = { questions: [{ id: "q", prompt: "Pick one", options: [{ id: "a", label: "Alpha" }, { id: "b", label: "Beta" }] }] };
     const asker = await registry.create({ agent: "cursor", cwd: tmp("peer-fix-asker-") });
     const bounds = (): number[] => [asker.peerTurnsSinceHuman, asker.peerDepth];
-    // The call has stopped waiting, so the answer goes to the agent as a message (Q2.250).
     const pose = async (): Promise<string> => {
       await hub.pose(asker.id, question, AbortSignal.abort());
       return asker.snapshot().pendingElicitations[0]!.elicitationId;
@@ -3193,7 +3094,6 @@ process.stdout.write("\nmessages between agents: what a restart, a shutdown, a p
     agentOf(steered).finish();
     await settle();
     steered.setMeta({ peerMessages: false });
-    // No turn running any more, so the adapter answers that a prompt is needed: the arm that would start one.
     agentOf(steered).answerSteer({ result: { outcome: "promptRequired" } });
     const conversationOff = await second;
     await settle();

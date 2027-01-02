@@ -9,10 +9,8 @@ export interface AskOption {
   id: string;
   label: string;
   description?: string | null;
-  /** The agent's own wording, when the label is ours. A tooltip, never drawn. */
   hint?: string | null;
   chosen?: boolean;
-  /** Drawn as the indicator's shape: one is a circle, many a box; absent draws nothing, as on every permission. */
   mark?: "one" | "many" | null;
   busy?: boolean;
   leading?: boolean;
@@ -20,10 +18,8 @@ export interface AskOption {
   onPick: () => void;
 }
 
-/** rows are answers; buttons are a decision about one tool call, with the refusal left and the filled approval right. */
 export type AskLayout = "rows" | "buttons";
 
-// Whole literal class strings, since Tailwind reads this file as text. 100% governs; the dvh value is only a ceiling.
 const BOX_MAX = {
   normal: "max-h-[min(70dvh,100%)]",
   tall: "max-h-[min(88dvh,100%)]",
@@ -31,14 +27,11 @@ const BOX_MAX = {
 
 export type AskSize = keyof typeof BOX_MAX;
 
-// Keyed on a coarse pointer, not a breakpoint: the digits are keyboard shortcuts.
 const KEYS_ONLY = "pointer-coarse:hidden";
 
-// edge-strong: these rows have no fill, so the border is the only sign of a control.
-const ROW = "border-edge-strong bg-surface text-fg hover:bg-raised";
+const ROW = "border-edge-strong bg-surface text-fg hover:wash-hover";
 
-// Border, fill and an inset ring; a ring cannot reflow the row as a weight change did (Q3.421).
-const CHOSEN = "border-brand bg-raised text-fg ring-1 ring-brand ring-inset hover:bg-edge";
+const CHOSEN = "border-brand bg-chosen text-fg ring-1 ring-brand ring-inset hover:bg-chosen";
 
 export function AskCard({
   title,
@@ -79,11 +72,8 @@ export function AskCard({
   extra?: ReactNode;
   actions?: ReactNode;
   size?: AskSize;
-  /** Current height, so the transcript can pad past this out-of-flow card; 0 on unmount. */
   onHeight?: (px: number) => void;
-  /** Somebody is writing their own answer: under a finger the rows recede, so the box and its words are what they read (Q3.695). */
   typing?: boolean;
-  /** In flow, in a task's feed: never folded, and it takes no key, no focus and no Escape, which belong to the conversation's own card. */
   inline?: boolean;
 }): ReactNode {
   const headingId = useId();
@@ -91,7 +81,6 @@ export function AskCard({
 
   const heightOut = useRef(onHeight);
   heightOut.current = onHeight;
-  // Layout effects, so the room is reserved in the frame the card paints over the rows; the observer alone lands a frame late (Q3.649).
   useLayoutEffect(() => {
     const panel = panelRef.current;
     if (panel === null || typeof ResizeObserver === "undefined") return;
@@ -109,7 +98,6 @@ export function AskCard({
     if (panel !== null) heightOut.current?.(panel.offsetHeight);
   });
 
-  // Off while collapsed and under any other layer: inert does not stop a window keydown.
   useEffect(() => {
     if (collapsed || busy || inline) return;
     const onKey = (event: KeyboardEvent): void => {
@@ -126,7 +114,6 @@ export function AskCard({
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
-  // Escape folds the card away; it never cancels.
   useDismissible("ask", () => onToggle(true), !collapsed && !inline);
 
   const moreNow = useRef(more);
@@ -134,7 +121,6 @@ export function AskCard({
     moreNow.current = more;
   });
 
-  // Restores focus only if this card held it, and not when another card takes its place.
   useEffect(() => {
     if (inline) return;
     const previous = document.activeElement;
@@ -147,7 +133,6 @@ export function AskCard({
     };
   }, []);
 
-  // A frame later, once the composer has released the caret; the panel rather than an option, so the request is announced.
   useEffect(() => {
     const panel = panelRef.current;
     if (panel === null || inline) return;
@@ -159,14 +144,12 @@ export function AskCard({
     return () => cancelAnimationFrame(frame);
   }, [collapsed]);
 
-  // Committed empty and filled on the next render, which is what gets announced; the wait is left out.
   const [spoken, setSpoken] = useState("");
   const waiting = `${title} — ${agent === undefined || agent.length === 0 ? "the agent" : agent} is waiting for an answer`;
   useEffect(() => {
     if (!inline) setSpoken(waiting);
   }, [waiting, inline]);
 
-  // No grown target: at this spacing it would reach onto the neighbour's face.
   const toggle = (
     <IconButton
       icon={collapsed ? ChevronRight : ChevronDown}
@@ -178,7 +161,6 @@ export function AskCard({
     />
   );
 
-  // Cancel only on the open card: a one-line bar must not end a tool call.
   const controls = (withCancel: boolean): ReactNode => (
     <div className="flex shrink-0 items-center gap-1">
       {more > 0 && !inline && <MoreWaiting count={more} />}
@@ -187,7 +169,6 @@ export function AskCard({
     </div>
   );
 
-  // Set apart by a hairline and padding, and colourless: cancelling authorizes nothing.
   const cancel = (
     <span className="relative ml-1 flex items-center border-l border-edge/60 pl-1">
       <IconButton
@@ -206,7 +187,6 @@ export function AskCard({
     </span>
   );
 
-  // No z-index: a positive one would outrank the composer's menus, trapped in its backdrop-blur context.
   return (
     <div className={inline ? "relative w-full" : `pointer-events-none absolute inset-0 ${COLUMN} flex flex-col justify-end px-4 pb-2`}>
       {collapsed && !inline ? (
@@ -215,9 +195,8 @@ export function AskCard({
           role="dialog"
           aria-labelledby={headingId}
           tabIndex={-1}
-          className="animate-rise pointer-events-auto flex min-h-11 w-full shrink-0 items-center gap-1 rounded-lg border border-edge-strong bg-surface py-1.5 pr-1 pl-3 shadow-2xl outline-none"
+          className="animate-rise pointer-events-auto flex min-h-11 w-full shrink-0 items-center gap-1 rounded-lg bg-surface py-1.5 pr-1 pl-3 shadow-2xl outline-none"
         >
-          {/* wrap-anywhere, never truncate: nothing an agent asked may be shortened. */}
           <span id={headingId} className="min-w-0 flex-1 text-xs font-medium wrap-anywhere">{title}</span>
           {detail !== undefined && detail !== null && (
             <span className="shrink-0 text-2xs text-faint">{detail}</span>
@@ -225,13 +204,12 @@ export function AskCard({
           {controls(false)}
         </div>
       ) : (
-        // Title and footer never shrink; the middle boxes scroll and have floors, so the controls are never clipped.
         <div
           ref={panelRef}
           role="dialog"
           aria-labelledby={headingId}
           tabIndex={-1}
-          className={`pointer-events-auto flex w-full ${inline ? "" : `animate-rise ${BOX_MAX[size]} shadow-2xl`} min-h-0 flex-col overflow-hidden rounded-lg border border-edge-strong bg-surface outline-none`}
+          className={`pointer-events-auto flex w-full ${inline ? "" : `animate-rise ${BOX_MAX[size]} shadow-2xl`} min-h-0 flex-col overflow-hidden rounded-lg bg-surface outline-none`}
         >
           <div className="flex shrink-0 items-start gap-1 px-3 pt-2.5 pb-2">
             <div className="mt-1 min-w-0 flex-1">
@@ -244,16 +222,14 @@ export function AskCard({
           </div>
 
           {context !== undefined && context !== null && (
-            // select-text: the plan, command or diff is the agent's side of the conversation; the card's controls are not (Q3.717).
-            <div className="min-h-12 flex-1 overflow-y-auto border-t border-edge/60 px-3 py-2.5 select-text">
+            <div className="min-h-12 flex-1 overflow-y-auto border-t border-edge/60 px-bar-3 py-2.5">
               {context}
             </div>
           )}
 
           {((layout === "rows" && options.length > 0) || (extra !== undefined && extra !== null)) && (
-            <div className="max-h-[45vh] min-h-0 space-y-1.5 overflow-y-auto border-t border-edge/60 px-3 py-2.5">
+            <div className="max-h-[45vh] min-h-0 space-y-1.5 overflow-y-auto border-t border-edge/60 px-bar-3 py-2.5">
               {layout === "rows" && options.length > 0 && (
-                // Faded, never hidden or disabled: every answer stays visible and a tap on one still picks it.
                 <div
                   className={`space-y-1.5 transition-opacity duration-150 ${typing ? "[@media(pointer:coarse)]:opacity-35" : ""}`}
                 >
@@ -266,10 +242,8 @@ export function AskCard({
             </div>
           )}
 
-          {/* Drawn only when there are buttons or actions; the way out is the header's cancel. */}
           {(layout === "buttons" || (actions !== undefined && actions !== null)) && (
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-edge/60 px-3 py-2.5">
-            {/* Two nested groups, so refusals stay left and approvals right when the row wraps. */}
             {layout === "buttons" && (
               <>
                 <div className="flex flex-wrap items-center gap-2">
@@ -293,7 +267,6 @@ export function AskCard({
           )}
         </div>
       )}
-      {/* On the frame, which outlives a fold. No aria-modal: the question is about what lies outside the card. */}
       <p role="status" aria-live="polite" className="sr-only">
         {spoken}
       </p>
@@ -331,9 +304,8 @@ function OptionRow({
       role={option.mark === "many" ? "checkbox" : undefined}
       aria-checked={option.mark === "many" ? option.chosen === true : undefined}
       aria-pressed={option.mark === "one" ? option.chosen === true : undefined}
-      // primary applies to rows too, so a decision drawn as rows keeps its one filled control.
       className={`tap relative flex min-h-11 w-full items-start gap-2.5 rounded-md border px-3 py-2 text-left disabled:opacity-40 ${
-        option.primary === true ? "border-brand bg-brand text-on-brand hover:bg-brand/90" : askRowTone(option.chosen === true)
+        option.primary === true ? "border-brand bg-brand text-on-brand hover:bg-brand-hover" : askRowTone(option.chosen === true)
       }`}
     >
       {option.busy === true && (
@@ -365,12 +337,10 @@ function OptionRow({
   );
 }
 
-/** Shared with ElicitationCard's typed answer so picked state is painted one way. */
 export function askRowTone(chosen: boolean): string {
   return chosen ? CHOSEN : ROW;
 }
 
-/** A reserved slot drawn as a ring. The role is claimed only where the button keeps it: checkbox for many, aria-pressed for one. */
 export function ChoiceMark({
   mark,
   chosen,
@@ -414,9 +384,9 @@ function OptionButton({
       title={option.hint !== undefined && option.hint !== null && option.hint !== option.label ? option.hint : undefined}
       className={`tap relative flex min-h-11 items-center gap-1.5 rounded-md px-3 text-xs font-medium disabled:opacity-40 ${
         option.primary === true
-          ? "bg-brand text-on-brand hover:bg-brand/90"
+          ? "bg-brand text-on-brand hover:bg-brand-hover"
           :
-            "border border-edge-strong bg-surface text-fg hover:bg-raised"
+            "border border-edge-strong bg-surface text-fg hover:wash-hover"
       }`}
     >
       {option.busy === true && (
@@ -434,7 +404,6 @@ function OptionButton({
   );
 }
 
-/** A footer button, 44px tall, so Back, Skip and Submit line up. */
 export function AskAction({
   onClick,
   disabled = false,
@@ -453,11 +422,11 @@ export function AskAction({
   const look =
     tone === "primary"
       ?
-        "bg-brand text-on-brand hover:bg-brand/90"
+        "bg-brand text-on-brand hover:bg-brand-hover"
       : tone === "quiet"
-        ? "text-muted hover:bg-raised hover:text-fg"
+        ? "text-muted hover:bg-hover hover:text-fg"
         :
-          "border border-edge-strong text-muted hover:bg-raised hover:text-fg";
+          "text-muted hover:bg-fill-hover hover:text-fg bg-fill";
   return (
     <button
       onClick={onClick}

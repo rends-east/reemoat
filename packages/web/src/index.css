@@ -1,20 +1,21 @@
 @import "tailwindcss";
+@import "../../ui/src/tokens.css";
+@import "../../ui/src/fade.css";
+@import "../../ui/src/scroll.css";
+@import "../../ui/src/skeleton.css";
+@import "../../ui/src/linefield.css";
+@source "../../ui/src";
 
-/* RAIL_DEFAULT, in px because AppShell writes px (webcheck asserts). */
 :root {
   --rail-w: 392px;
-  /* Must stay before the xl override, which wins by source order alone (webcheck asserts). */
   --task-w: 320px;
   --task-room: 100vw;
   --task-fit: min(var(--task-w), calc(var(--task-room) - 15.75rem));
-  /* The side terminal's, on the same room (Q3.757); also before its xl override. */
   --term-w: 360px;
   --term-fit: min(var(--term-w), calc(var(--task-room) - 15.75rem));
-  /* Every sheet, drawer and scrim, arriving and leaving: SHEET_MS and SHEET_EASE in sheetMotion.ts (webcheck, Q3.650). */
   --sheet-ms: 260ms;
   --sheet-ease: cubic-bezier(0.32, 0.72, 0, 1);
-  /* The shadows' colour and strength: plain properties because Tailwind inlines a shadow's value into its utility (Q3.669). */
-  --shade: 60 52 38;
+  --shade: 20 20 20;
   --shade-k: 1;
   color-scheme: light;
 }
@@ -32,286 +33,6 @@
   }
 }
 
-@theme {
-  --color-ink: #f9f8f6;
-  --color-surface: #ffffff;
-  --color-raised: #eae8e4;
-
-  /* edge is decorative; edge-strong is a control's only boundary (3:1, WCAG 1.4.11). */
-  --color-edge: #e3e1dd;
-  --color-edge-strong: #7b7873;
-
-  --color-fg: #1c1a16;
-  --color-muted: #57524a;
-  --color-faint: #676051;
-
-  /* Never a fill, and never more than one control in a view. */
-  --color-danger: #7e362b;
-
-  /* Content tints: text stays fg, and they must be drawn on surface (invisible on raised). */
-  --color-add: #e4efe2;
-  --color-add-ink: #2c5730;
-  --color-del: #f6e6e2;
-  --color-del-ink: #77332a;
-
-  --color-caution: #5f4a1e;
-
-  /* The transcript's inks: inline code on a chip lighter than raised, as Claude's is, and a link in plain link blue (Q3.691). */
-  --color-code: #a8481e;
-  --color-chip: #f3f1ed;
-  --color-link: #1d5bc6;
-
-  /* A person's message: a step off the page as Claude Code's is, softer than raised (Q3.706). */
-  --color-bubble: #f2f1ee;
-
-  /* The one brand colour: lake teal off the landing's painting, on what asks for a press or says something waits on you (Q3.694). */
-  --color-brand: #1d6b67;
-  --color-on-brand: #ffffff;
-
-  /* A code block's inks, one per kind highlight.js names; each is a text tone on raised, where a block is drawn. Comments stay faint (Q3.693). */
-  --color-syn-keyword: #a3213e;
-  --color-syn-title: #6a3fb0;
-  --color-syn-string: #2b6b37;
-  --color-syn-number: #1d52a3;
-  --color-syn-type: #8a4a0c;
-
-  /* Behind every sheet and the drawer; fg at a quarter here, never fg itself, since fg turns light in the dark palette. */
-  --color-scrim: rgb(28 26 22 / 0.25);
-
-  /* Behind an image opened from the conversation: dark in both palettes, since a picture is looked at on a dark ground; on-viewer is its ink. */
-  --color-viewer: rgb(17 16 14 / 0.92);
-  --color-on-viewer: #f3f1ed;
-
-  --text-2xs: 0.75rem;
-  --text-2xs--line-height: 1.125rem;
-  --text-xs: 0.8125rem;
-  --text-xs--line-height: 1.25rem;
-  --text-sm: 0.875rem;
-  --text-sm--line-height: 1.375rem;
-  --text-base: 0.9375rem;
-  --text-base--line-height: 1.5625rem;
-  --text-lg: 1.125rem;
-  --text-lg--line-height: 1.6875rem;
-  --text-xl: 1.375rem;
-  --text-xl--line-height: 1.875rem;
-
-  --radius-sm: 0.375rem;
-  --radius-md: 0.625rem;
-  --radius-lg: 0.875rem;
-  --radius-xl: 1.25rem;
-
-  --shadow-sm: 0 1px 2px 0 rgb(var(--shade) / calc(0.06 * var(--shade-k)));
-  --shadow-md:
-    0 2px 6px -1px rgb(var(--shade) / calc(0.08 * var(--shade-k))),
-    0 1px 2px -1px rgb(var(--shade) / calc(0.06 * var(--shade-k)));
-  --shadow-lg:
-    0 8px 20px -6px rgb(var(--shade) / calc(0.12 * var(--shade-k))),
-    0 2px 6px -2px rgb(var(--shade) / calc(0.07 * var(--shade-k)));
-  --shadow-xl:
-    0 16px 36px -10px rgb(var(--shade) / calc(0.16 * var(--shade-k))),
-    0 4px 10px -4px rgb(var(--shade) / calc(0.08 * var(--shade-k)));
-  --shadow-2xl: 0 28px 60px -16px rgb(var(--shade) / calc(0.22 * var(--shade-k)));
-
-  /* YaHei UI before YaHei (the print cut breaks 44px rows), -apple-system before any CJK face; the CJK tail avoids a serif fallback. */
-  --font-sans:
-    "Microsoft YaHei UI", "Microsoft YaHei", 微软雅黑, -apple-system,
-    BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
-  --font-mono:
-    ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", Consolas,
-    "Sarasa Mono SC", "Noto Sans Mono CJK SC", monospace;
-
-  /* Uses currentColor: the caller sets text-* beside its bg-*. */
-  --animate-blink: blink 1.2s ease-in-out infinite;
-
-  --animate-rise: rise 140ms ease-out;
-
-  /* A board card lifted by a drag, and one that has just landed (Q3.728); LIFTED in cardDrag.ts is the same transform. */
-  --animate-lift: lift 140ms cubic-bezier(0.2, 0, 0, 1) both;
-  --animate-landed: landed 900ms ease-out;
-  /* The list's lines run the column's full width, so their ring is drawn inside them. */
-  --animate-landed-in: landed-in 900ms ease-out;
-
-  @keyframes lift {
-    from {
-      transform: none;
-      box-shadow: var(--shadow-sm);
-    }
-    to {
-      transform: rotate(1.5deg) scale(1.02);
-      box-shadow: var(--shadow-xl);
-    }
-  }
-
-  @keyframes landed {
-    from {
-      box-shadow: 0 0 0 2px var(--color-brand);
-    }
-    to {
-      box-shadow: 0 0 0 2px transparent;
-    }
-  }
-
-  @keyframes landed-in {
-    from {
-      box-shadow: inset 0 0 0 2px var(--color-brand);
-    }
-    to {
-      box-shadow: inset 0 0 0 2px transparent;
-    }
-  }
-
-  /* The stagger is literal [animation-delay:…] classes on the rects: Tailwind emits nothing for a computed one. */
-  --animate-bar: bar 1.05s ease-in-out infinite;
-
-  @keyframes bar {
-    0%,
-    100% {
-      opacity: 1;
-    }
-    50% {
-      opacity: 0.25;
-    }
-  }
-
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-
-  --animate-sheet: sheet var(--sheet-ms) var(--sheet-ease);
-
-  @keyframes sheet {
-    from {
-      transform: translateY(100%);
-    }
-  }
-
-  --animate-drawer: drawer var(--sheet-ms) var(--sheet-ease);
-
-  @keyframes drawer {
-    from {
-      transform: translateX(-100%);
-    }
-  }
-
-  /* Not a reversed drawer: a reversed arrival never replays. */
-  --animate-drawer-out: drawer-out var(--sheet-ms) var(--sheet-ease) both;
-
-  @keyframes drawer-out {
-    to {
-      transform: translateX(-100%);
-    }
-  }
-
-  --animate-scrim: scrim var(--sheet-ms) var(--sheet-ease);
-
-  @keyframes scrim {
-    from {
-      opacity: 0;
-    }
-  }
-
-  /* Own keyframe names: a reversed arrival on the same node never restarts. No `from`: a dragged panel leaves from where it was let go. */
-  --animate-sheet-out: sheet-out var(--sheet-ms) var(--sheet-ease) both;
-
-  @keyframes sheet-out {
-    to {
-      transform: translateY(100%);
-    }
-  }
-
-  --animate-scrim-out: scrim-out var(--sheet-ms) var(--sheet-ease) both;
-
-  @keyframes scrim-out {
-    to {
-      opacity: 0;
-    }
-  }
-
-  --animate-rise-out: rise-out 140ms ease-in both;
-
-  @keyframes rise-out {
-    to {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-
-  @keyframes blink {
-    0%,
-    100% {
-      opacity: 1;
-      box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 18%, transparent);
-    }
-    50% {
-      opacity: 0.35;
-      box-shadow: 0 0 0 0 transparent;
-    }
-  }
-}
-
-/* Two pixels up the whole scale under a finger, each step's line-height with it (Q3.662); the scale itself stays the six above. */
-@layer theme {
-  @media (pointer: coarse) {
-    :root,
-    :host {
-      --text-2xs: 0.875rem;
-      --text-2xs--line-height: 1.3125rem;
-      --text-xs: 0.9375rem;
-      --text-xs--line-height: 1.4375rem;
-      --text-sm: 1rem;
-      --text-sm--line-height: 1.5rem;
-      --text-base: 1.0625rem;
-      --text-base--line-height: 1.6875rem;
-      --text-lg: 1.25rem;
-      --text-lg--line-height: 1.875rem;
-      --text-xl: 1.5rem;
-      --text-xl--line-height: 2rem;
-    }
-  }
-}
-
-/* The dark palette: the same names, each at its light twin's job and ratio to surface (Q3.669). Unlayered, like the :root block it
- * overrides. data-theme is set before the first paint by public/theme.js and afterwards by theme.ts. */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --color-ink: #11100e;
-  --color-surface: #171614;
-  --color-raised: #292724;
-  --color-edge: #312f2c;
-  --color-edge-strong: #7b7874;
-  --color-fg: #e9e6e1;
-  --color-muted: #afaaa3;
-  --color-faint: #9c9689;
-  --color-danger: #df8878;
-  --color-add: #1d2e1e;
-  --color-add-ink: #97ca9a;
-  --color-del: #38221e;
-  --color-del-ink: #e59c8f;
-  --color-caution: #d5ba86;
-  --color-code: #e8956a;
-  --color-chip: #211f1c;
-  --color-bubble: #23211e;
-  --color-link: #8ab4f8;
-  --color-brand: #5fc2b5;
-  --color-on-brand: #11100e;
-  --color-syn-keyword: #ff8f8f;
-  --color-syn-title: #c8a8ff;
-  --color-syn-string: #8fd19e;
-  --color-syn-number: #86b8ff;
-  --color-syn-type: #f2b46c;
-  --color-scrim: rgb(0 0 0 / 0.55);
-  --color-viewer: rgb(0 0 0 / 0.9);
-  --color-on-viewer: #e9e6e1;
-  /* A shadow on a dark ground has to be black and heavier to read at all; the edge still carries most of it. */
-  --shade: 0 0 0;
-  --shade-k: 3;
-}
-
-/* For the frames a palette swap takes, so .tap's colour fades do not smear it; the switch keeps its own motion (theme.ts). */
 :root[data-theme-swap] *:not([data-keeps-motion]),
 :root[data-theme-swap] *::before,
 :root[data-theme-swap] *::after {
@@ -324,15 +45,8 @@ body,
   height: 100%;
 }
 
-/* On html, not body: WebKit and Gecko read viewport overscroll from the root only; none, not contain, stops the bounce. */
 html {
   overscroll-behavior: none;
-}
-
-/* Under the shell the document never scrolls: a WKWebView still moved the whole app past a scroller's end (Q3.739). */
-html:has([data-shell]),
-html:has([data-shell]) body {
-  overflow: hidden;
 }
 
 body {
@@ -343,13 +57,6 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-/* Only the conversation and a text field take a selection; on body because every portal mounts there (Q3.717). */
-body[data-app] {
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-/* Needs viewport-fit=cover in index.html too. */
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
@@ -357,31 +64,40 @@ body[data-app] {
   padding-top: max(0.5rem, env(safe-area-inset-top));
 }
 
-/* Keep outside the scrollbar-fade rules: webcheck.strip-chosen-tile.ts slices them by indexOf over the raw file, so never quote their selectors in a comment. */
 .pl-safe {
   padding-left: max(0rem, env(safe-area-inset-left));
 }
 
-/* In @layer base so a utility like touch-none can win: an unlayered rule beats every utility. */
 @layer base {
   button {
     touch-action: manipulation;
   }
+
+  :where(
+    a[href],
+    button:not(:disabled),
+    summary,
+    select:not(:disabled),
+    label:has(input:not(:disabled):where([type="checkbox"], [type="radio"], [type="file"])),
+    input:not(:disabled):where([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="submit"], [type="button"]),
+    :where([role="button"], [role="link"], [role="tab"], [role="option"], [role="switch"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]):not([aria-disabled="true"])
+  ) {
+    cursor: pointer;
+  }
 }
 
-/* Only PaneHandle's separator and the session title may change the mouse shape (CURSOR_ALLOWED); that sweep reads comments too. */
-
-/* 16px stops iOS focus zoom; unlayered on purpose so it beats text-sm. */
 input,
 textarea,
-select {
+select,
+[data-field-twin] {
   font-size: max(16px, 1em);
 }
 
 @media (pointer: fine) {
   input,
   textarea,
-  select {
+  select,
+  [data-field-twin] {
     font-size: revert-layer;
   }
 }
@@ -404,29 +120,71 @@ kbd {
   word-break: break-word;
 }
 
-/* Both reset: either one inherited makes a cell's min-content one character, and auto layout crushes a short column to a letter a line (Q3.704). */
 .wrap-anywhere td,
 .wrap-anywhere th {
   overflow-wrap: break-word;
   word-break: normal;
 }
 
-@media (pointer: fine) {
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-edge-strong) transparent;
+@property --thumb {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+@layer base {
+  @media (pointer: fine) {
+    * {
+      scrollbar-width: thin;
+      --thumb: transparent;
+      scrollbar-color: var(--thumb) transparent;
+    }
+    [data-bar="on"] {
+      --thumb: var(--color-bar);
+      transition: --thumb 80ms;
+    }
+    [data-bar="held"] {
+      --thumb: var(--color-bar-held);
+      transition: --thumb 80ms;
+    }
+    [data-bar="drag"] {
+      --thumb: var(--color-bar-drag);
+      transition: --thumb 80ms;
+    }
+    [data-bar="off"] {
+      transition: --thumb 400ms;
+    }
+    @media (prefers-contrast: more) {
+      *,
+      [data-bar] {
+        --thumb: var(--color-edge-strong);
+      }
+    }
   }
 }
 
-.no-scrollbar {
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
+@supports not (scrollbar-color: red blue) {
+  @layer base {
+    :where(:root[data-bars="take"]) :where(:not([data-bar-probe])) {
+      scrollbar-width: auto;
+    }
+    :where(:root[data-bars="take"]) :where(:not([data-bar-probe]))::-webkit-scrollbar {
+      width: 11px;
+      height: 11px;
+      background: transparent;
+    }
+    :where(:root[data-bars="take"]) :where(:not([data-bar-probe]))::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 9999px;
+      background: var(--thumb);
+      background-clip: content-box;
+    }
+    :root [data-bar="drag"] {
+      --thumb: var(--color-bar-held);
+    }
+  }
 }
 
-/* The board's sideways bar is its way right for a mouse with no sideways wheel: drawn always and wide enough to grab (Q3.745). */
 .board-scroll {
   scrollbar-width: auto;
   scrollbar-color: auto;
@@ -437,19 +195,35 @@ kbd {
 }
 .board-scroll::-webkit-scrollbar-track {
   margin-inline: 20px;
-  border-radius: 9999px;
-  background: var(--color-raised);
+  background: transparent;
 }
 .board-scroll::-webkit-scrollbar-thumb {
-  border: 3px solid var(--color-raised);
+  border: 3px solid transparent;
   border-radius: 9999px;
-  background: var(--color-edge-strong);
+  background-clip: padding-box;
+  background-color: var(--color-bar);
+}
+.board-scroll::-webkit-scrollbar:vertical {
+  width: 6px;
+}
+@media (pointer: coarse) {
+  .board-scroll::-webkit-scrollbar:vertical {
+    width: 0;
+  }
 }
 .board-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--color-muted);
+  background-color: var(--color-bar-held);
+}
+.board-scroll::-webkit-scrollbar-thumb:vertical {
+  border-width: 1px;
+  background-color: var(--thumb);
+}
+@media (prefers-contrast: more) {
+  .board-scroll::-webkit-scrollbar-thumb {
+    background-color: var(--color-edge-strong);
+  }
 }
 
-/* Hidden because the thin scrollbar rule on * disables ::-webkit-scrollbar styling; AgentStrip draws its own fading thumb. */
 .fade-scrollbar {
   scrollbar-width: none;
   overscroll-behavior-x: contain;
@@ -466,7 +240,6 @@ kbd {
   transition-duration: 100ms;
 }
 
-/* Keep after the scrollbar-thumb rules, which webcheck slices by indexOf; a class because webcheck bans opacity in AgentStrip. */
 .edge-fade {
   opacity: 0;
   transition: opacity 500ms ease;
@@ -474,10 +247,6 @@ kbd {
 .edge-fade.is-cut {
   opacity: 1;
   transition-duration: 100ms;
-}
-
-.scroll-stable {
-  scrollbar-gutter: stable;
 }
 
 .hljs-comment,
@@ -531,7 +300,6 @@ kbd {
   font-weight: 600;
 }
 
-/* Every selector is keyed on data-nav so all share one specificity and source order decides (webcheck asserts). */
 @keyframes nav-enter {
   from {
     transform: translateX(100%);
@@ -550,7 +318,6 @@ kbd {
   mix-blend-mode: normal;
 }
 
-/* SHEET_BODY's bg-surface (bits.tsx) is what hides the pane being replaced. */
 :root[data-nav="section-push"]::view-transition-old(root),
 :root[data-nav="section-push"]::view-transition-new(root),
 :root[data-nav="section-pop"]::view-transition-old(root),
@@ -584,7 +351,6 @@ kbd {
   animation: var(--animate-scrim-out);
 }
 
-/* Pin the root; the named groups' default cross-fade is the swap (Q3.484). */
 :root[data-nav="sheet-swap"]::view-transition-old(root),
 :root[data-nav="sheet-swap"]::view-transition-new(root) {
   animation: none;
@@ -603,7 +369,6 @@ kbd {
   }
 }
 
-/* :root[data-nav] keeps the specificity: @media adds none, so a bare pseudo-element loses. */
 @media (min-width: 64rem) {
   :root[data-nav]::view-transition-old(root),
   :root[data-nav]::view-transition-new(root) {
@@ -621,7 +386,6 @@ kbd {
   view-transition-name: scrim;
 }
 
-/* A close drops the body's name so it travels inside the panel; router.ts sets data-nav before capture. */
 :root[data-nav="sheet-close"] [data-sheet-body] {
   view-transition-name: none;
 }
@@ -643,7 +407,6 @@ ol.md-paren > li::marker {
   content: counter(list-item) ") ";
 }
 
-/* Transitions are opt-in per property: a blanket one smears a list that re-renders on every event. */
 .tap {
   transition:
     background-color 120ms ease,
@@ -651,12 +414,10 @@ ol.md-paren > li::marker {
     color 120ms ease;
 }
 
-/* Unlayered, so it beats bg-raised: while the pill travels, the tabs' own pills stand down (Q3.656). */
 [data-pill-travel] [data-tab-pill] {
   background-color: transparent;
 }
 
-/* AgentConfigBar writes these onto the node, never through React; no transition here, since only a settle may animate them. */
 .config-sheet {
   height: var(--sheet-h, auto);
   min-height: var(--sheet-min, 0);
@@ -670,7 +431,6 @@ ol.md-paren > li::marker {
   transform: scale(0.97);
 }
 
-/* The send slot's swap, on rise's clock and curves (SWAP_MS, Q3.654). Arriving never scales its box, only its glyph, so a tap lands at full size. */
 .swap-in {
   transition: opacity 140ms ease-out;
 }
@@ -693,7 +453,6 @@ ol.md-paren > li::marker {
     transform 140ms ease-in;
 }
 
-/* Repeats tap's colours (a shorthand cannot extend one; webcheck compares) and must follow it. Only during a live drag, never on the dragged row. */
 .slides {
   transition:
     background-color 120ms ease,
@@ -702,7 +461,6 @@ ol.md-paren > li::marker {
     transform 150ms ease;
 }
 
-/* Unlayered, so it beats every utility; opt out only with no-focus-ring, beside outline-none or WebKit's own ring returns. */
 :where(
   button,
   a,
@@ -710,12 +468,44 @@ ol.md-paren > li::marker {
   [role="button"],
   [role="option"],
   [role="separator"][tabindex],
+  [data-ring],
   input,
   textarea,
   select
 ):not(:where(.no-focus-ring)):focus-visible {
-  outline: 2px solid var(--color-fg);
-  outline-offset: 2px;
+  outline: 1.5px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+@layer base {
+  :where(button, a, summary, [role="button"], [role="separator"][tabindex], [role="region"][tabindex], [data-ring]):focus-visible {
+    border-radius: var(--radius-sm);
+  }
+}
+
+:where(textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"])):not(:where(.no-focus-ring)):focus-visible {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
+
+.typed-box:has(textarea:focus-visible, [contenteditable="true"]:focus-visible) {
+  outline: 1px solid var(--color-focus);
+  outline-offset: -1px;
+}
+.typed-box :is(textarea, [contenteditable="true"]):focus-visible {
+  outline: none;
+}
+
+@media (prefers-contrast: more) {
+  :where(button, a, summary, [role="button"], [role="option"], [role="separator"][tabindex], [data-ring], input, textarea, select):not(:where(.no-focus-ring)):focus-visible,
+  .typed-box:has(textarea:focus-visible, [contenteditable="true"]:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+:root[data-by="pointer"] :focus-visible:not(textarea, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="range"], [type="file"])) {
+  outline: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -728,7 +518,6 @@ ol.md-paren > li::marker {
   }
 }
 
-/* column-span: all makes a WebKit selection root, which paints no selection gaps; pre, td and th each need their own (Q3.638). */
 .sel-root,
 .sel-root pre,
 .sel-root td,
